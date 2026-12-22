@@ -72,6 +72,79 @@
     "lifestyleTable": "assets/media/lifestyle-morning-table.webp",
     "lifestylePages": "assets/media/lifestyle-open-pages.webp"
   },
+  "layers": [
+    {
+      "id": "bg",
+      "name": "Main BG — Lake & Sunrise",
+      "role": "Distant horizon, calm water reflection, golden sky",
+      "src": "assets/layers/01-main-bg.webp",
+      "z": -3,
+      "px": -16,
+      "py": -10,
+      "scaleEnd": 1.12
+    },
+    {
+      "id": "mid",
+      "name": "Mid Foliage & Pathway",
+      "role": "Far wooded bank and sunlit dirt path leading down to water",
+      "src": "assets/layers/02-foliage-mid.webp",
+      "z": -1.5,
+      "px": -8,
+      "py": -5,
+      "scaleEnd": 1.15
+    },
+    {
+      "id": "near",
+      "name": "Overhanging Branches",
+      "role": "Sunlit foliage canopy framing the passage behind the stone",
+      "src": "assets/layers/04-foliage-near.webp",
+      "z": 0,
+      "px": 4,
+      "py": 3,
+      "scaleEnd": 1.2
+    },
+    {
+      "id": "arch",
+      "name": "Stone Archway",
+      "role": "Ancient weathered masonry with transparent open doorway",
+      "src": "assets/layers/03-archway.webp",
+      "z": 1.4,
+      "px": 14,
+      "py": 8,
+      "scaleEnd": 1.28
+    },
+    {
+      "id": "atmo",
+      "name": "Forest Canopy Blend",
+      "role": "Deep forest-green vignette and soft shadow integration",
+      "src": "assets/layers/05-atmosphere.webp",
+      "z": 2.3,
+      "px": 18,
+      "py": 10,
+      "scaleEnd": 1.16
+    },
+    {
+      "id": "type",
+      "name": "Cover Typography",
+      "role": "Title, subtitle, and author lockup in antique ivory serif",
+      "src": "assets/layers/06-typography.webp",
+      "z": 3.4,
+      "px": 26,
+      "py": 14,
+      "scaleEnd": 1.04
+    },
+    {
+      "id": "master",
+      "name": "Final Master Export",
+      "role": "Exact Affinity Studio final composite sitting on top for 100% fidelity at rest",
+      "src": "assets/source/front-cover.webp",
+      "z": 4.2,
+      "px": 0,
+      "py": 0,
+      "scaleEnd": 1.02,
+      "isMaster": true
+    }
+  ],
   "intent": {
     "headline": "An open archway, never a barrier",
     "lead": "The cover represents an invitation into relationship with the Father. Every stone edge, golden reflection, and serif letter is preserved at a 98% minimum visual fidelity to the approved concept.",

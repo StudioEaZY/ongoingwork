@@ -1,6 +1,9 @@
 /* ============================================================================
-   StudioEaZY Ongoing Work — Interactive Presentation Engine
-   Data-driven via ./project.config.json so any client presentation reuses it.
+   StudioEaZY Ongoing Work — Protected Interactive Presentation Engine
+   - End-to-end AES-256-GCM vault decryption strictly in memory (zero raw URLs)
+   - Canvas rendering (no <img> tags or blob: URLs) + toDataURL/toBlob lock
+   - Final Affinity Master JPG always on top at rest, fading into 6 PSD planes
+   - Live Amazon KDP page-count spine math + 3D exploded layer stack
    ============================================================================ */
 
 (() => {
@@ -12,25 +15,190 @@
   const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
 
   let config = null;
+  let vaultManifest = null;
+  let derivedKey = null;
+  const bitmapCache = new Map(); // logical path -> ImageBitmap? (decoded on demand)
+  const rawBufferCache = new Map(); // logical path -> { bytes: ArrayBuffer, mime: string }
+
   let activeEdition = null;
   let activePreset = "showcase";
+  let currentPages = 546;
   let rotX = -6;
   let rotY = 28;
+  let explodePct = 75;
+  let layerPreset = "exploded";
   let pointerX = 0;
   let pointerY = 0;
   let targetPointerX = 0;
   let targetPointerY = 0;
+  let toastTimer = null;
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function showToast(msg) {
+    const el = $("#protect-toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("is-shown");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("is-shown"), 2400);
+  }
+
+  /* ---------------- Browser & Extension Deterrence ---------------- */
+  function installProtectionLayer() {
+    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+      if (this.dataset?.protected === "1") {
+        showToast("Protected client preview — print files release upon approval.");
+        throw new Error("Export disabled on protected preview canvas.");
+      }
+      return origToDataURL.apply(this, args);
+    };
+
+    const origToBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (cb, ...args) {
+      if (this.dataset?.protected === "1") {
+        showToast("Protected client preview — print files release upon approval.");
+        if (typeof cb === "function") cb(null);
+        return;
+      }
+      return origToBlob.call(this, cb, ...args);
+    };
+
+    document.addEventListener("contextmenu", (e) => {
+      if (!e.target.closest("input, textarea")) {
+        e.preventDefault();
+        showToast("Protected preview — right-click save is disabled.");
+      }
+    });
+
+    document.addEventListener("dragstart", (e) => {
+      if (!e.target.closest("input, textarea")) e.preventDefault();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      const k = (e.key || "").toLowerCase();
+      const ctrl = e.ctrlKey || e.metaKey;
+      const blocked =
+        e.key === "F12" ||
+        (ctrl && ["s", "u", "p"].includes(k)) ||
+        (ctrl && e.shiftKey && ["i", "j", "c", "s"].includes(k));
+      if (blocked) {
+        e.preventDefault();
+        e.stopPropagation();
+        showToast("Protected client preview — print files release upon approval.");
+      }
+    }, true);
+  }
+
+  /* ---------------- WebCrypto AES-256-GCM Vault ---------------- */
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  async function deriveAesKey(passphrase, saltB64, iterations) {
+    const enc = new TextEncoder();
+    const baseKey = await crypto.subtle.importKey("raw", enc.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: b64ToBytes(saltB64), iterations, hash: "SHA-256" },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["decrypt"]
+    );
+  }
+
+  async function decryptBytes(key, buf) {
+    const raw = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const iv = raw.slice(0, 12);
+    const payload = raw.slice(12);
+    return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, payload);
+  }
+
+  async function loadAssetBuffer(logicalPath) {
+    if (rawBufferCache.has(logicalPath)) return rawBufferCache.get(logicalPath);
+    if (vaultManifest) {
+      const meta = vaultManifest.entries?.[logicalPath];
+      if (!meta) throw new Error(`Missing vault entry: ${logicalPath}`);
+      const res = await fetch(meta.file, { cache: "no-store" });
+      if (!res.ok) throw new Error(`Failed vault fetch: ${meta.file}`);
+      const encBuf = await res.arrayBuffer();
+      const plain = await decryptBytes(derivedKey, encBuf);
+      const item = { bytes: plain, mime: meta.mime || "image/webp" };
+      rawBufferCache.set(logicalPath, item);
+      return item;
+    }
+    const res = await fetch(logicalPath, { cache: "no-store" });
+    if (!res.ok) throw new Error(`Failed asset fetch: ${logicalPath}`);
+    const bytes = await res.arrayBuffer();
+    const mime = res.headers.get("content-type") || "image/webp";
+    const item = { bytes, mime };
+    rawBufferCache.set(logicalPath, item);
+    return item;
+  }
+
+  function stampWatermark(ctx, w, h) {
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate(-0.48);
+    const fontSize = Math.max(14, Math.round(Math.min(w, h) * 0.036));
+    ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
+    ctx.fillStyle = "rgba(242, 234, 215, 0.075)";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const label = "STUDIOEAZY · PREVIEW";
+    const stepX = fontSize * 14;
+    const stepY = fontSize * 5.2;
+    const span = Math.max(w, h) * 1.4;
+    for (let y = -span; y <= span; y += stepY) {
+      for (let x = -span; x <= span; x += stepX) {
+        ctx.fillText(label, x + (Math.round(y / stepY) % 2 ? stepX * 0.5 : 0), y);
+      }
+    }
+    ctx.restore();
+  }
+
+  async function paintCanvas(canvas, logicalPath, watermark = false) {
+    if (!canvas || !logicalPath) return;
+    try {
+      const { bytes, mime } = await loadAssetBuffer(logicalPath);
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      if (watermark) stampWatermark(ctx, canvas.width, canvas.height);
+    } catch (err) {
+      console.error("Canvas render error:", logicalPath, err);
+    }
+  }
+
+  async function paintAllStaticCanvases() {
+    const a = config?.assets || {};
+    const canvases = $$("canvas[data-asset-key]");
+    await Promise.all(
+      canvases.map((c) => paintCanvas(c, a[c.dataset.assetKey], c.dataset.watermark === "1"))
+    );
+  }
+
+  /* ---------------- Utilities & Theme ---------------- */
   function formatDateShort(iso) {
     try {
-      return new Date(iso).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
+      return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     } catch {
       return "";
     }
@@ -57,8 +225,167 @@
     }
   }
 
-  function populateContent(cfg) {
+  /* ---------------- Live Amazon KDP Spine Math ---------------- */
+  function calcSpineInches(edition, pages) {
+    const base = pages * 0.0025;
+    return edition?.overhang ? Number((base + 0.195).toFixed(3)) : Number(base.toFixed(3));
+  }
+
+  function updateSpineMetrics() {
+    if (!config || !activeEdition) return;
+    const pages = Math.max(80, Math.min(900, Math.round(currentPages)));
+    const spineIn = calcSpineInches(activeEdition, pages);
+    const trimW = config.book.trimInches?.width || 6;
+    const trimH = config.book.trimInches?.height || 9;
+    const ratio = Math.max(0.06, Math.min(0.46, spineIn / trimW));
+
+    const book = $("#book-3d");
+    if (book) {
+      book.style.setProperty("--book-depth", `calc(var(--book-w) * ${ratio.toFixed(4)})`);
+      book.classList.toggle("is-hardcover", Boolean(activeEdition.overhang));
+    }
+
+    const wrapSpine = $("#wrap-spine");
+    const wrapSheet = $("#wraparound-sheet");
+    if (wrapSpine && wrapSheet) {
+      wrapSpine.style.flex = `${spineIn} 1 0`;
+      wrapSheet.style.aspectRatio = `${(trimW * 2 + spineIn).toFixed(2)} / ${trimH}`;
+    }
+
+    const tag = pages === (config.book.pageCount || 546) ? " (provisional)" : " (live est.)";
+    $("#meta-binding").textContent = activeEdition.binding;
+    $("#meta-finish").textContent = activeEdition.finish;
+    $("#meta-spine").textContent = `${spineIn} in (${pages} pp)`;
+    $("#meta-isbn").textContent = activeEdition.isbnStatus;
+    $("#meta-formula").textContent = activeEdition.overhang
+      ? `${pages} pp × 0.0025 in cream + 0.195 in case laminate allowance.`
+      : `${pages} pp × 0.0025 in cream uncoated (Amazon KDP formula).`;
+
+    const ledgerPages = $("#ledger-page-count");
+    if (ledgerPages) ledgerPages.textContent = `${pages} pages${tag}`;
+
+    const approvalPages = $("#input-pages");
+    if (approvalPages && !approvalPages.dataset.userEdited) approvalPages.value = String(pages);
+  }
+
+  /* ---------------- Build Living Hero & Exploded Layer Stack ---------------- */
+  async function buildLayers(layers) {
+    const heroContainer = $("#living-cover");
+    const stack = $("#layer-stack-3d");
+    const toggles = $("#layer-toggles");
+    if (!heroContainer || !stack || !toggles || !layers.length) return;
+
+    heroContainer.innerHTML = layers
+      .map((l) => {
+        const cls = l.isMaster ? "protected-canvas lc-layer lc-layer-master" : "protected-canvas lc-layer";
+        return `<canvas class="${cls}" data-protected="1" ${l.isMaster ? 'data-watermark="1"' : ""} data-layer-id="${escapeHtml(l.id)}" aria-hidden="true"></canvas>`;
+      })
+      .join("");
+
+    stack.innerHTML = layers
+      .map((l) => {
+        return `<div class="exploded-plane" data-plane-id="${escapeHtml(l.id)}"><canvas class="protected-canvas" data-protected="1" ${l.isMaster ? 'data-watermark="1"' : ""} data-plane-canvas="${escapeHtml(l.id)}" aria-hidden="true"></canvas></div>`;
+      })
+      .join("");
+
+    // Paint both Hero and Exploded Stack canvases from cached decrypted bytes
+    await Promise.all(
+      layers.flatMap((l) => [
+        paintCanvas(heroContainer.querySelector(`[data-layer-id="${l.id}"]`), l.src, Boolean(l.isMaster)),
+        paintCanvas(stack.querySelector(`[data-plane-canvas="${l.id}"]`), l.src, Boolean(l.isMaster)),
+      ])
+    );
+
+    // Top-to-bottom order like Photoshop/Affinity Layers panel
+    const reversed = [...layers].reverse();
+    toggles.innerHTML = reversed
+      .map(
+        (l, idx) => `
+      <label class="layer-row" data-row-id="${escapeHtml(l.id)}">
+        <input type="checkbox" checked data-toggle-layer="${escapeHtml(l.id)}" />
+        <span>
+          <span class="layer-row-title">${escapeHtml(l.name)}</span>
+          <span class="layer-row-role">${escapeHtml(l.role)}</span>
+        </span>
+        <span class="layer-index">${String(layers.length - idx).padStart(2, "0")}</span>
+      </label>`
+      )
+      .join("");
+
+    $$("[data-toggle-layer]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const plane = $(`.exploded-plane[data-plane-id="${cb.dataset.toggleLayer}"]`);
+        if (plane) plane.classList.toggle("is-hidden", !cb.checked);
+      });
+    });
+
+    $$(".layer-row").forEach((row) => {
+      row.addEventListener("pointerenter", () => {
+        const plane = $(`.exploded-plane[data-plane-id="${row.dataset.rowId}"]`);
+        if (plane) plane.classList.add("is-highlighted");
+      });
+      row.addEventListener("pointerleave", () => {
+        const plane = $(`.exploded-plane[data-plane-id="${row.dataset.rowId}"]`);
+        if (plane) plane.classList.remove("is-highlighted");
+      });
+    });
+
+    const slider = $("#explode-slider");
+    slider.addEventListener("input", () => {
+      explodePct = Number(slider.value);
+      updateExplodedStack();
+    });
+
+    $$("[data-layer-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => setLayerPreset(btn.dataset.layerPreset));
+    });
+
+    updateExplodedStack();
+  }
+
+  function setLayerPreset(name) {
+    layerPreset = name;
+    $$("[data-layer-preset]").forEach((b) =>
+      b.classList.toggle("is-active", b.dataset.layerPreset === name)
+    );
+    const slider = $("#explode-slider");
+    if (name === "composite") explodePct = 0;
+    else if (name === "exploded") explodePct = 75;
+    else if (name === "archway") explodePct = 92;
+    slider.value = String(explodePct);
+    updateExplodedStack();
+  }
+
+  function updateExplodedStack() {
+    const stack = $("#layer-stack-3d");
+    const readout = $("#explode-readout");
+    const layers = config?.layers || [];
+    if (!stack || !layers.length) return;
+
+    readout.textContent = `${explodePct}%`;
+    const factor = explodePct / 100;
+
+    if (layerPreset === "composite" && explodePct === 0) {
+      stack.style.transform = "rotateX(0deg) rotateY(0deg) scale(1.12)";
+    } else if (layerPreset === "archway") {
+      stack.style.transform = `rotateX(10deg) rotateY(${(-22 * factor).toFixed(1)}deg) scale(0.96)`;
+    } else {
+      stack.style.transform = `rotateX(${(16 * factor).toFixed(1)}deg) rotateY(${(-42 * factor).toFixed(1)}deg) scale(${(1.06 - 0.16 * factor).toFixed(3)})`;
+    }
+
+    const gap = layerPreset === "archway" ? 96 : 82;
+    const center = (layers.length - 1) / 2;
+    layers.forEach((l, i) => {
+      const plane = $(`.exploded-plane[data-plane-id="${l.id}"]`);
+      if (!plane) return;
+      plane.style.transform = `translateZ(${((i - center) * gap * factor).toFixed(1)}px)`;
+    });
+  }
+
+  /* ---------------- Populate Copy & Controls ---------------- */
+  async function populateContent(cfg) {
     config = cfg;
+    currentPages = cfg.book.pageCount || 546;
     applyTheme(cfg.theme);
 
     document.title = `${cfg.book.title} — Cover Presentation | ${cfg.studioName}`;
@@ -66,66 +393,32 @@
     $("#header-project").textContent = cfg.book.title;
     $("#footer-studio").textContent = cfg.studioName;
     $("#footer-title").textContent = `${cfg.book.title} — ${cfg.book.author}`;
+    $("#hero-sr-title").textContent = `${cfg.book.title} — ${cfg.book.author}`;
 
     if (cfg.expiresAt) {
       const daysLeft = Math.ceil((new Date(cfg.expiresAt).getTime() - Date.now()) / 86400000);
-      const badge = $("#window-badge");
-      if (daysLeft >= 0) {
-        badge.textContent = `Private Preview · Active through ${formatDateShort(cfg.expiresAt)}`;
-      } else {
-        badge.textContent = `Preview Window Ended · ${formatDateShort(cfg.expiresAt)}`;
-      }
+      $("#window-badge").textContent =
+        daysLeft >= 0
+          ? `Private Preview · Active through ${formatDateShort(cfg.expiresAt)}`
+          : `Preview Window Ended · ${formatDateShort(cfg.expiresAt)}`;
     }
 
-    // Images
-    const a = cfg.assets || {};
-    if (a.heroBackdrop) $("#hero-bg-img").src = a.heroBackdrop;
-    if (a.frontCover) {
-      $("#hero-front-img").src = a.frontCover;
-      $("#book-front-img").src = a.frontCover;
-      $("#wrap-front-img").src = a.frontCover;
-      $("#fidelity-front-img").src = a.frontCover;
-    }
-    if (a.backCover) {
-      $("#book-back-img").src = a.backCover;
-      $("#wrap-back-img").src = a.backCover;
-      $("#proof-back-img").src = a.backCover;
-    }
-    if (a.authorPortrait) $("#portrait-img").src = a.authorPortrait;
-    if (a.lifestyleTable) $("#spread-morning-img").src = a.lifestyleTable;
-    if (a.lifestylePages) $("#spread-pages-img").src = a.lifestylePages;
-
-    // Hero copy
-    const titleLines = cfg.book.titleLines?.length ? cfg.book.titleLines : [cfg.book.title];
-    $("#hero-giant-title").innerHTML = titleLines.map(escapeHtml).join("<br />");
-    $("#hero-subtitle").textContent = cfg.book.subtitle || "";
-    $("#hero-author").textContent = cfg.book.author || "";
-
-    // Spine text
     $("#spine-title").textContent = cfg.book.title;
     $("#spine-author").textContent = cfg.book.author;
     $("#wrap-spine-title").textContent = cfg.book.title;
     $("#wrap-spine-author").textContent = cfg.book.author;
-
-    // Specimen
     $("#specimen-title").textContent = cfg.book.title;
     $("#specimen-sub").textContent = cfg.book.subtitle || "";
     $("#specimen-author").textContent = cfg.book.author;
 
-    // Intent & pillars
     if (cfg.intent) {
       $("#fidelity-heading").textContent = cfg.intent.headline;
       $("#intent-lead").textContent = cfg.intent.lead;
-      const list = $("#pillar-list");
-      list.innerHTML = cfg.intent.pillars
-        .map(
-          (p) =>
-            `<div class="pillar-item"><h3>${escapeHtml(p.title)}</h3><p>${escapeHtml(p.body)}</p></div>`
-        )
+      $("#pillar-list").innerHTML = cfg.intent.pillars
+        .map((p) => `<div class="pillar-item"><h3>${escapeHtml(p.title)}</h3><p>${escapeHtml(p.body)}</p></div>`)
         .join("");
     }
 
-    // Front Cover Callout Pins
     const cover = $("#annotated-cover");
     $$(".callout-pin").forEach((el) => el.remove());
     (cfg.frontCallouts || []).forEach((pin, idx) => {
@@ -141,18 +434,14 @@
     });
     if (cfg.frontCallouts?.length) selectCallout(0);
 
-    // Palette swatches
-    const swatchGrid = $("#swatch-grid");
-    swatchGrid.innerHTML = (cfg.palette || [])
+    $("#swatch-grid").innerHTML = (cfg.palette || [])
       .map(
         (sw) => `
       <button type="button" class="swatch-card" data-hex="${escapeHtml(sw.hex)}" aria-label="Copy ${escapeHtml(sw.name)} ${escapeHtml(sw.hex)}">
         <div class="swatch-chip" style="background:${escapeHtml(sw.hex)}"></div>
-        <div class="swatch-info">
-          <div class="swatch-name">${escapeHtml(sw.name)}</div>
-          <div class="swatch-hex">${escapeHtml(sw.hex)}</div>
-          <div class="swatch-role">${escapeHtml(sw.role)}</div>
-        </div>
+        <div class="swatch-name">${escapeHtml(sw.name)}</div>
+        <div class="swatch-hex">${escapeHtml(sw.hex)}</div>
+        <div class="swatch-role">${escapeHtml(sw.role)}</div>
       </button>`
       )
       .join("");
@@ -170,18 +459,14 @@
       });
     });
 
-    // Back cover copy & author portrait note
     if (cfg.backCopy) {
       $("#back-hook").textContent = cfg.backCopy.hook || "";
-      $("#back-copy-body").innerHTML = (cfg.backCopy.paragraphs || [])
-        .map((p) => `<p>${p}</p>`)
-        .join("");
+      $("#back-copy-body").innerHTML = (cfg.backCopy.paragraphs || []).map((p) => `<p>${p}</p>`).join("");
       $("#back-scripture-text").textContent = cfg.backCopy.scripture || "";
       $("#back-scripture-ref").textContent = cfg.backCopy.reference || "";
       $("#portrait-note").textContent = cfg.backCopy.portraitNote || "";
     }
 
-    // Editorial spreads
     if (cfg.editorialSpreads?.[0]) {
       $("#spread-1-title").textContent = cfg.editorialSpreads[0].headline;
       $("#spread-1-body").textContent = cfg.editorialSpreads[0].body;
@@ -191,20 +476,15 @@
       $("#spread-2-body").textContent = cfg.editorialSpreads[1].body;
     }
 
-    // Specs
-    $("#spec-grid").innerHTML = (cfg.specs || [])
-      .map(
-        (s) =>
-          `<div class="spec-card"><div class="spec-label">${escapeHtml(s.label)}</div><div class="spec-value">${escapeHtml(s.value)}</div></div>`
-      )
+    $("#spec-ledger").innerHTML = (cfg.specs || [])
+      .map((s) => {
+        const isPages = /page count/i.test(s.label);
+        return `<div class="ledger-row"><dt>${escapeHtml(s.label)}</dt><dd${isPages ? ' id="ledger-page-count"' : ""}>${escapeHtml(s.value)}</dd></div>`;
+      })
       .join("");
 
-    // Deliverables
-    $("#deliverables-list").innerHTML = (cfg.deliverables || [])
-      .map((d) => `<li>${escapeHtml(d)}</li>`)
-      .join("");
+    $("#deliverables-list").innerHTML = (cfg.deliverables || []).map((d) => `<li>${escapeHtml(d)}</li>`).join("");
 
-    // Approval Checklist
     $("#approval-checklist").innerHTML = (cfg.approvalChecklist || [])
       .map(
         (item) => `
@@ -215,19 +495,13 @@
       )
       .join("");
     $("#input-reviewer").placeholder = cfg.book.author || "Client Name";
+    $("#page-count-input").value = String(currentPages);
+    $("#page-count-range").value = String(currentPages);
 
-    // Default edition
-    if (cfg.editions?.length) {
-      setEdition(cfg.editions[0].id);
-    }
-  }
+    if (cfg.editions?.length) setEdition(cfg.editions[0].id);
 
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    // Decrypt & paint all protected canvases strictly in memory
+    await Promise.all([paintAllStaticCanvases(), buildLayers(cfg.layers || [])]);
   }
 
   function selectCallout(idx) {
@@ -241,51 +515,26 @@
   /* ---------------- 3D Book Studio ---------------- */
   function applyBookTransform() {
     const book = $("#book-3d");
-    if (!book) return;
-    book.style.transform = `rotateX(${rotX}deg) rotateY(${rotY}deg)`;
+    if (book) book.style.transform = `rotateX(${rotX}deg) rotateY(${rotY}deg)`;
   }
 
   function setEdition(editionId) {
     const ed = (config?.editions || []).find((e) => e.id === editionId);
     if (!ed) return;
     activeEdition = ed;
-
     $$(".seg-btn[data-edition]").forEach((b) =>
       b.classList.toggle("is-active", b.dataset.edition === ed.id)
     );
-
-    const trimW = config.book.trimInches?.width || 6;
-    const ratio = Math.max(0.08, Math.min(0.45, (ed.spineInches || 1.3) / trimW));
-    const book = $("#book-3d");
-    book.style.setProperty("--book-depth", `calc(var(--book-w) * ${ratio.toFixed(4)})`);
-    book.classList.toggle("is-hardcover", Boolean(ed.overhang));
-
-    const wrapSpine = $("#wrap-spine");
-    const wrapSheet = $("#wraparound-sheet");
-    const totalW = trimW * 2 + (ed.spineInches || 1.3);
-    wrapSpine.style.flex = `${ed.spineInches} 1 0`;
-    wrapSheet.style.aspectRatio = `${totalW.toFixed(2)} / ${config.book.trimInches?.height || 9}`;
-
-    $("#meta-binding").textContent = ed.binding;
-    $("#meta-finish").textContent = ed.finish;
-    $("#meta-spine").textContent = `${ed.spineInches} in (${config.book.pageCount} pp)`;
-    $("#meta-isbn").textContent = ed.isbnStatus;
-    $("#meta-formula").textContent = ed.spineFormulaNote || "";
+    updateSpineMetrics();
   }
 
-  const PRESETS = {
-    front: { x: 0, y: 0 },
-    showcase: { x: -6, y: 28 },
-    spine: { x: -2, y: 88 },
-    back: { x: -4, y: 180 },
-  };
+  const PRESETS = { front: { x: 0, y: 0 }, showcase: { x: -6, y: 28 }, spine: { x: -2, y: 88 }, back: { x: -4, y: 180 } };
 
   function setPreset(name) {
     activePreset = name;
     $$(".pill-btn[data-preset]").forEach((b) =>
       b.classList.toggle("is-active", b.dataset.preset === name)
     );
-
     const viewport = $("#book-viewport");
     const bookStage = $("#book-stage");
     const wrapStage = $("#wraparound-stage");
@@ -298,7 +547,6 @@
       hint.textContent = "Full wraparound proof";
       return;
     }
-
     bookStage.hidden = false;
     wrapStage.hidden = true;
     viewport.classList.remove("is-flat");
@@ -314,10 +562,7 @@
     const viewport = $("#book-viewport");
     const book = $("#book-3d");
     let dragging = false;
-    let startX = 0;
-    let startY = 0;
-    let startRotX = rotX;
-    let startRotY = rotY;
+    let startX = 0, startY = 0, startRotX = rotX, startRotY = rotY;
 
     viewport.addEventListener("pointerdown", (e) => {
       if (activePreset === "flat") return;
@@ -333,10 +578,8 @@
 
     viewport.addEventListener("pointermove", (e) => {
       if (!dragging) return;
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-      rotY = startRotY + dx * 0.45;
-      rotX = Math.max(-42, Math.min(42, startRotX - dy * 0.35));
+      rotY = startRotY + (e.clientX - startX) * 0.45;
+      rotX = Math.max(-42, Math.min(42, startRotX - (e.clientY - startY) * 0.35));
       applyBookTransform();
     });
 
@@ -368,57 +611,78 @@
     $("#guides-toggle").addEventListener("change", (e) => {
       viewport.classList.toggle("guides-on", e.target.checked);
     });
+
+    const numInput = $("#page-count-input");
+    const rangeInput = $("#page-count-range");
+    const applyPages = (val) => {
+      const clamped = Math.max(80, Math.min(900, Number(val) || 546));
+      currentPages = clamped;
+      numInput.value = String(clamped);
+      rangeInput.value = String(clamped);
+      updateSpineMetrics();
+    };
+    numInput.addEventListener("input", () => applyPages(numInput.value));
+    rangeInput.addEventListener("input", () => applyPages(rangeInput.value));
+    $("#page-count-reset").addEventListener("click", () => applyPages(config?.book?.pageCount || 546));
   }
 
-  /* ---------------- 2.5D Scroll Parallax & Corner Chrome ---------------- */
+  /* ---------------- Parallax & Final-Master Crossfade ---------------- */
   function updateParallax() {
     const scrollY = window.scrollY;
     const vh = window.innerHeight || 900;
 
-    // Reveal minimal corner header after scrolling past opening cover
     const header = $("#corner-header");
-    const showHeader = scrollY > vh * 0.42;
+    const showHeader = scrollY > vh * 0.55;
     header.classList.toggle("is-visible", showHeader);
     if (showHeader) header.removeAttribute("inert");
     else header.setAttribute("inert", "");
 
     if (reducedMotion) return;
 
-    // Smooth fine-pointer parallax lerp
     pointerX += (targetPointerX - pointerX) * 0.08;
     pointerY += (targetPointerY - pointerY) * 0.08;
 
-    // Hero planes
     const hero = $("#hero");
     if (hero) {
       const heroTravel = Math.max(1, hero.offsetHeight - vh);
       const p = Math.max(0, Math.min(1, scrollY / heroTravel));
 
-      const bg = $(".hero-bg");
-      const titlePlane = $(".hero-title-plane");
-      const bookPlane = $(".hero-book-plane");
+      const amb = $("#hero-ambient");
+      if (amb) amb.style.transform = `translate3d(${pointerX * -12}px, ${p * -30 + pointerY * -8}px, 0) scale(${1.02 + p * 0.1})`;
 
-      if (bg) {
-        bg.style.transform = `translate3d(${pointerX * -14}px, ${p * -42 + pointerY * -10}px, 0) scale(${1.02 + p * 0.14})`;
-      }
-      if (titlePlane) {
-        titlePlane.style.transform = `translate3d(${pointerX * -22}px, ${p * -95 + pointerY * -14}px, 0)`;
-        titlePlane.style.opacity = String(Math.max(0, 1 - p * 1.45));
-      }
-      if (bookPlane) {
-        bookPlane.style.transform = `translate3d(${pointerX * 16}px, ${p * -26 + pointerY * 12}px, 0) scale(${1 + p * 0.09})`;
-      }
+      const sideFade = String(Math.max(0, 1 - p * 2.2));
+      const sideL = $("#hero-side-left");
+      const sideR = $("#hero-side-right");
+      if (sideL) sideL.style.opacity = sideFade;
+      if (sideR) sideR.style.opacity = sideFade;
+
+      // Fade out exact Final Master overlay as soon as scroll or pointer moves
+      const pointerMag = Math.hypot(pointerX, pointerY);
+      const motionEngage = Math.min(1, Math.max(p / 0.06, (pointerMag - 0.04) / 0.14));
+
+      (config?.layers || []).forEach((l) => {
+        const el = $(`.lc-layer[data-layer-id="${l.id}"]`);
+        if (!el) return;
+        if (l.isMaster) {
+          el.style.opacity = String(Math.max(0, 1 - motionEngage));
+          return;
+        }
+        const scale = 1 + (l.scaleEnd - 1) * p;
+        const tx = pointerX * l.px;
+        const ty = pointerY * l.py + (l.id === "type" ? -p * 48 : 0);
+        el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
+        if (l.id === "type") el.style.opacity = String(Math.max(0, 1 - p * 1.65));
+      });
     }
 
-    // Editorial parallax spreads
     $$("[data-parallax-spread]").forEach((spread) => {
       const rect = spread.getBoundingClientRect();
       if (rect.bottom < -120 || rect.top > vh + 120) return;
       const progress = (rect.top + rect.height / 2 - vh / 2) / (vh + rect.height);
       const media = spread.querySelector("[data-parallax-img]");
-      if (media) {
-        media.style.transform = `translate3d(0, ${(progress * 64).toFixed(1)}px, 0) scale(1.06)`;
-      }
+      if (media) media.style.transform = `translate3d(0, ${(progress * 58).toFixed(1)}px, 0) scale(1.06)`;
+      const stagedBook = spread.querySelector("[data-parallax-book]");
+      if (stagedBook) stagedBook.style.transform = `perspective(1100px) rotateY(-14deg) rotateX(4deg) translate3d(0, ${(progress * -42).toFixed(1)}px, 0)`;
     });
   }
 
@@ -429,7 +693,6 @@
         targetPointerY = e.clientY / (window.innerHeight || 1) - 0.5;
       });
     }
-
     const tick = () => {
       updateParallax();
       if (!reducedMotion) requestAnimationFrame(tick);
@@ -448,9 +711,11 @@
     const unchecked = $$("#approval-checklist input:not(:checked)").map((el) => `○ ${el.value}`);
     const isbnHc = $("#input-isbn-hc").value.trim() || "Pending";
     const isbnPb = $("#input-isbn-pb").value.trim() || "Pending";
-    const pages = $("#input-pages").value.trim() || `${config.book.pageCount} (provisional)`;
+    const pages = $("#input-pages").value.trim() || `${currentPages}`;
     const reviewer = $("#input-reviewer").value.trim() || config.book.author;
     const notes = $("#input-notes").value.trim() || "None";
+    const hcSpine = calcSpineInches(config.editions.find((e) => e.overhang), Number(pages));
+    const pbSpine = calcSpineInches(config.editions.find((e) => !e.overhang), Number(pages));
 
     return [
       `COVER PROOF APPROVAL — ${config.book.title}`,
@@ -462,8 +727,8 @@
       ...checked,
       ...unchecked,
       "",
-      `Hardcover ISBN: ${isbnHc}`,
-      `Paperback ISBN: ${isbnPb}`,
+      `Hardcover ISBN: ${isbnHc} (est. spine ${hcSpine} in)`,
+      `Paperback ISBN: ${isbnPb} (est. spine ${pbSpine} in)`,
       `Final Page Count: ${pages}`,
       "",
       `Notes: ${notes}`,
@@ -472,96 +737,157 @@
 
   function initApprovalDialog() {
     const dlg = $("#approval-dialog");
-    const openBtns = $$("[data-open-approval]");
-    const closeBtn = $("#close-approval");
-    const copyBtn = $("#copy-approval-btn");
-    const emailBtn = $("#email-approval-btn");
-    const status = $("#copy-status");
+    const approvalPages = $("#input-pages");
+    approvalPages.addEventListener("input", () => (approvalPages.dataset.userEdited = "1"));
 
-    openBtns.forEach((btn) =>
+    $$("[data-open-approval]").forEach((btn) =>
       btn.addEventListener("click", () => {
-        status.textContent = "";
+        $("#copy-status").textContent = "";
+        if (!approvalPages.dataset.userEdited) approvalPages.value = String(currentPages);
         dlg.showModal();
       })
     );
-    closeBtn.addEventListener("click", () => dlg.close());
+    $("#close-approval").addEventListener("click", () => dlg.close());
     dlg.addEventListener("click", (e) => {
       if (e.target === dlg) dlg.close();
     });
 
     const updateMailto = () => {
       const subject = encodeURIComponent(`Cover Approval: ${config.book.title}`);
-      const body = encodeURIComponent(buildApprovalSummary());
-      emailBtn.href = `mailto:${config.studioEmail || "hello@studioeazy.com"}?subject=${subject}&body=${body}`;
+      $("#email-approval-btn").href = `mailto:${config.studioEmail || "hello@studioeazy.com"}?subject=${subject}&body=${encodeURIComponent(buildApprovalSummary())}`;
     };
-
     dlg.addEventListener("input", updateMailto);
     dlg.addEventListener("change", updateMailto);
-    copyBtn.addEventListener("click", async () => {
-      const summary = buildApprovalSummary();
+    $("#copy-approval-btn").addEventListener("click", async () => {
       updateMailto();
       try {
-        await navigator.clipboard.writeText(summary);
-        status.textContent = "Approval summary copied to clipboard.";
+        await navigator.clipboard.writeText(buildApprovalSummary());
+        $("#copy-status").textContent = "Approval summary copied to clipboard.";
       } catch {
-        status.textContent = "Copy unavailable. Use Send via Email or select manually.";
+        $("#copy-status").textContent = "Copy unavailable. Use Send via Email or select manually.";
       }
     });
   }
 
-  /* ---------------- Boot ---------------- */
-  async function waitForHeroImages() {
-    const imgs = [$("#hero-bg-img"), $("#hero-front-img")].filter(Boolean);
-    await Promise.race([
-      Promise.all(
-        imgs.map(
-          (img) =>
-            new Promise((resolve) => {
-              if (img.complete && img.naturalWidth > 0) return resolve();
-              img.addEventListener("load", resolve, { once: true });
-              img.addEventListener("error", resolve, { once: true });
-            })
-        )
-      ),
-      new Promise((resolve) => setTimeout(resolve, 2500)),
-    ]);
+  /* ---------------- Unlock Flow & Boot ---------------- */
+  async function verifyKey(candidate) {
+    if (!vaultManifest) return true;
+    try {
+      const key = await deriveAesKey(candidate, vaultManifest.salt, vaultManifest.iterations);
+      const checkBytes = b64ToBytes(vaultManifest.check);
+      const plainBuf = await decryptBytes(key, checkBytes);
+      const text = new TextDecoder().decode(plainBuf);
+      if (text !== "STUDIOEAZY-VERIFIED-V1") return false;
+      derivedKey = key;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
-  async function boot() {
-    try {
-      const res = await fetch("project.config.json", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const cfg = await res.json();
-      populateContent(cfg);
-    } catch (err) {
-      console.error("Failed to load project.config.json:", err);
-    }
+  async function revealPresentation() {
+    const gate = $("#access-gate");
+    const loader = $("#stage-loader");
+    const shell = $("#main-shell");
+
+    gate.hidden = true;
+    if (!isScreenshot) loader.hidden = false;
+
+    const cfgRes = await fetch("project.config.json", { cache: "no-store" });
+    const cfg = await cfgRes.json();
+    await populateContent(cfg);
 
     initBookInteraction();
     initApprovalDialog();
     applyBookTransform();
-    await waitForHeroImages();
 
-    const loader = $("#stage-loader");
+    document.body.classList.remove("is-locked");
+    shell.hidden = false;
+
     if (isScreenshot) {
       loader.style.display = "none";
-      const scrollTarget = Number(params.get("scrollY") || 0);
-      if (scrollTarget > 0) window.scrollTo(0, scrollTarget);
+      if (params.get("scrollY")) window.scrollTo(0, Number(params.get("scrollY")));
       if (params.get("preset")) setPreset(params.get("preset"));
       if (params.get("edition")) setEdition(params.get("edition"));
       if (params.get("guides") === "1") {
         $("#guides-toggle").checked = true;
         $("#book-viewport").classList.add("guides-on");
       }
-      if (params.get("modal") === "1") {
-        $("#approval-dialog").showModal();
+      if (params.get("pages")) {
+        currentPages = Number(params.get("pages"));
+        $("#page-count-input").value = String(currentPages);
+        $("#page-count-range").value = String(currentPages);
+        updateSpineMetrics();
       }
+      if (params.get("layerPreset")) setLayerPreset(params.get("layerPreset"));
+      if (params.get("modal") === "1") $("#approval-dialog").showModal();
       document.body.id = "screenshot-ready";
     } else {
       loader.classList.add("is-done");
     }
 
     startLoop();
+  }
+
+  async function boot() {
+    installProtectionLayer();
+
+    // Check if an encrypted vault manifest is present (deployed mode)
+    try {
+      const mRes = await fetch("vault-manifest.json", { cache: "no-store" });
+      if (mRes.ok) vaultManifest = await mRes.json();
+    } catch {
+      vaultManifest = null;
+    }
+
+    // Local unencrypted preview: skip gate
+    if (!vaultManifest) {
+      await revealPresentation();
+      return;
+    }
+
+    // Pre-title the gate cleanly
+    try {
+      const cfgRes = await fetch("project.config.json", { cache: "no-store" });
+      if (cfgRes.ok) {
+        const previewCfg = await cfgRes.json();
+        if (previewCfg.theme) applyTheme(previewCfg.theme);
+        if (previewCfg.book?.title) $("#gate-title").textContent = previewCfg.book.title;
+      }
+    } catch {}
+
+    // Support ?key=... or cached sessionStorage key
+    const storageKey = `eazy_key_${location.pathname}`;
+    const candidate = params.get("key") || sessionStorage.getItem(storageKey);
+    if (candidate && (await verifyKey(candidate.trim()))) {
+      sessionStorage.setItem(storageKey, candidate.trim());
+      await revealPresentation();
+      return;
+    }
+
+    if (isScreenshot) document.body.id = "screenshot-ready";
+
+    $("#gate-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = $("#gate-key-input");
+      const btn = $("#gate-submit-btn");
+      const err = $("#gate-error");
+      const keyStr = input.value.trim();
+      err.textContent = "";
+      btn.disabled = true;
+      btn.textContent = "Decrypting…";
+
+      const ok = await verifyKey(keyStr);
+      if (!ok) {
+        btn.disabled = false;
+        btn.textContent = "Unlock Presentation";
+        err.textContent = "Invalid delivery access key. Please double-check and try again.";
+        input.focus();
+        return;
+      }
+      sessionStorage.setItem(storageKey, keyStr);
+      await revealPresentation();
+    });
   }
 
   boot();
