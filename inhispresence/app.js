@@ -22,6 +22,7 @@
   let downloadsManifest = null;
   let downloadAesKey = null;
   const rawBufferCache = new Map();
+  const pendingFetchCache = new Map();
 
   let activeEdition = null;
   let activePreset = "showcase";
@@ -142,23 +143,34 @@
 
   async function loadPreviewBuffer(logicalPath) {
     if (rawBufferCache.has(logicalPath)) return rawBufferCache.get(logicalPath);
-    if (previewManifest && previewSeedBytes) {
-      const meta = previewManifest.entries?.[logicalPath];
-      if (!meta) throw new Error(`Missing preview vault entry: ${logicalPath}`);
-      const res = await fetch(meta.file, { cache: "no-store" });
-      if (!res.ok) throw new Error(`Failed preview fetch: ${meta.file}`);
-      const obf = await res.arrayBuffer();
-      const plain = unxorStream(obf, previewSeedBytes);
-      const item = { bytes: plain, mime: meta.mime || "image/webp" };
+    if (pendingFetchCache.has(logicalPath)) return pendingFetchCache.get(logicalPath);
+
+    const promise = (async () => {
+      if (previewManifest && previewSeedBytes) {
+        const meta = previewManifest.entries?.[logicalPath];
+        if (!meta) throw new Error(`Missing preview vault entry: ${logicalPath}`);
+        const res = await fetch(meta.file);
+        if (!res.ok) throw new Error(`Failed preview fetch: ${meta.file}`);
+        const obf = await res.arrayBuffer();
+        const plain = unxorStream(obf, previewSeedBytes);
+        const item = { bytes: plain, mime: meta.mime || "image/webp" };
+        rawBufferCache.set(logicalPath, item);
+        return item;
+      }
+      const res = await fetch(logicalPath);
+      if (!res.ok) throw new Error(`Failed asset fetch: ${logicalPath}`);
+      const bytes = await res.arrayBuffer();
+      const item = { bytes, mime: res.headers.get("content-type") || "image/webp" };
       rawBufferCache.set(logicalPath, item);
       return item;
+    })();
+
+    pendingFetchCache.set(logicalPath, promise);
+    try {
+      return await promise;
+    } finally {
+      pendingFetchCache.delete(logicalPath);
     }
-    const res = await fetch(logicalPath, { cache: "no-store" });
-    if (!res.ok) throw new Error(`Failed asset fetch: ${logicalPath}`);
-    const bytes = await res.arrayBuffer();
-    const item = { bytes, mime: res.headers.get("content-type") || "image/webp" };
-    rawBufferCache.set(logicalPath, item);
-    return item;
   }
 
   function stampWatermark(ctx, w, h) {
@@ -199,12 +211,11 @@
     }
   }
 
-  async function paintAllStaticCanvases() {
+  async function paintAllStaticCanvases(excludeSelector = null) {
     const a = config?.assets || {};
+    const list = $$("canvas[data-asset-key]").filter((c) => !excludeSelector || !c.matches(excludeSelector));
     await Promise.all(
-      $$("canvas[data-asset-key]").map((c) =>
-        paintCanvas(c, a[c.dataset.assetKey], c.dataset.watermark === "1")
-      )
+      list.map((c) => paintCanvas(c, a[c.dataset.assetKey], c.dataset.watermark === "1"))
     );
   }
 
@@ -281,33 +292,29 @@
     if (approvalPages && !approvalPages.dataset.userEdited) approvalPages.value = String(pages);
   }
 
-  /* ---------------- Living Hero & 7-Plane Exploded Stack ---------------- */
-  async function buildLayers(layers) {
+  /* ---------------- Living Hero (6 PSD Planes) & 7-Plane Exploded Stack ---------------- */
+  function buildLayerDom(layers) {
     const heroContainer = $("#living-cover");
     const stack = $("#layer-stack-3d");
     const toggles = $("#layer-toggles");
-    if (!heroContainer || !stack || !toggles || !layers.length) return;
+    if (!heroContainer || !stack || !toggles || !layers.length) return { heroLayers: [] };
 
-    heroContainer.innerHTML = layers
+    // Hero renders ONLY the real separated PSD planes (no Final Master overlay -> zero double text on hover!)
+    const heroLayers = layers.filter((l) => !l.isMaster);
+    heroContainer.innerHTML = heroLayers
       .map((l) => {
-        const cls = l.isMaster ? "protected-canvas lc-layer lc-layer-master" : "protected-canvas lc-layer";
-        return `<canvas class="${cls}" data-protected="1" ${l.isMaster ? 'data-watermark="1"' : ""} data-layer-id="${escapeHtml(l.id)}" aria-hidden="true"></canvas>`;
+        const isTopText = l.id === "type";
+        return `<canvas class="protected-canvas lc-layer" data-protected="1" ${isTopText ? 'data-watermark="1"' : ""} data-layer-id="${escapeHtml(l.id)}" aria-hidden="true"></canvas>`;
       })
       .join("");
 
+    // Exploded Layer Showcase keeps ALL layers including Final Master Export (Layer 07)
     stack.innerHTML = layers
       .map(
         (l) =>
           `<div class="exploded-plane" data-plane-id="${escapeHtml(l.id)}"><canvas class="protected-canvas" data-protected="1" ${l.isMaster ? 'data-watermark="1"' : ""} data-plane-canvas="${escapeHtml(l.id)}" aria-hidden="true"></canvas></div>`
       )
       .join("");
-
-    await Promise.all(
-      layers.flatMap((l) => [
-        paintCanvas(heroContainer.querySelector(`[data-layer-id="${l.id}"]`), l.src, Boolean(l.isMaster)),
-        paintCanvas(stack.querySelector(`[data-plane-canvas="${l.id}"]`), l.src, Boolean(l.isMaster)),
-      ])
-    );
 
     const reversed = [...layers].reverse();
     toggles.innerHTML = reversed
@@ -351,6 +358,28 @@
     );
 
     updateExplodedStack();
+    return { heroLayers };
+  }
+
+  async function paintHeroLayers(heroLayers) {
+    const heroContainer = $("#living-cover");
+    const a = config?.assets || {};
+    await Promise.all([
+      paintCanvas($("#hero-bg-canvas"), a.heroBackdrop, false),
+      ...heroLayers.map((l) =>
+        paintCanvas(heroContainer.querySelector(`[data-layer-id="${l.id}"]`), l.src, l.id === "type")
+      ),
+    ]);
+  }
+
+  async function paintBelowFoldLayers(layers) {
+    const stack = $("#layer-stack-3d");
+    await Promise.all([
+      paintAllStaticCanvases("#hero-bg-canvas"),
+      ...layers.map((l) =>
+        paintCanvas(stack.querySelector(`[data-plane-canvas="${l.id}"]`), l.src, Boolean(l.isMaster))
+      ),
+    ]);
   }
 
   function setLayerPreset(name) {
@@ -625,7 +654,7 @@
 
     if (cfg.editions?.length) setEdition(cfg.editions[0].id);
 
-    await Promise.all([paintAllStaticCanvases(), buildLayers(cfg.layers || [])]);
+    return buildLayerDom(cfg.layers || []);
   }
 
   function selectCallout(idx) {
@@ -780,16 +809,10 @@
       if (sideL) sideL.style.opacity = sideFade;
       if (sideR) sideR.style.opacity = sideFade;
 
-      const pointerMag = Math.hypot(pointerX, pointerY);
-      const motionEngage = Math.min(1, Math.max(p / 0.06, (pointerMag - 0.04) / 0.14));
-
       (config?.layers || []).forEach((l) => {
+        if (l.isMaster) return;
         const el = $(`.lc-layer[data-layer-id="${l.id}"]`);
         if (!el) return;
-        if (l.isMaster) {
-          el.style.opacity = String(Math.max(0, 1 - motionEngage));
-          return;
-        }
         const scale = 1 + (l.scaleEnd - 1) * p;
         const tx = pointerX * l.px;
         const ty = pointerY * l.py + (l.id === "type" ? -p * 48 : 0);
@@ -911,19 +934,25 @@
     }
 
     const cfg = await cfgRes.json();
-    await populateContent(cfg);
+    const { heroLayers } = await populateContent(cfg);
 
     initBookInteraction();
     initApprovalDialog();
     initDownloadDialog();
     applyBookTransform();
 
+    // Paint ONLY Hero canvases first for near-instant reveal!
+    await paintHeroLayers(heroLayers);
+
     const loader = $("#stage-loader");
     if (isScreenshot) {
+      await paintBelowFoldLayers(cfg.layers || []);
       loader.style.display = "none";
       document.body.id = "screenshot-ready";
     } else {
       loader.classList.add("is-done");
+      // Hydrate below-the-fold canvases quietly in the background
+      paintBelowFoldLayers(cfg.layers || []);
     }
 
     startLoop();
