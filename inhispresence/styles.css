@@ -660,6 +660,88 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius
 .field span { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); }
 .field input, .field textarea { width: 100%; background: var(--bg-forest); border: 1px solid var(--border-strong); padding: 0.68rem 0.8rem; color: var(--ink-light); font-size: 0.9rem; resize: vertical; }
 .field input:focus, .field textarea:focus { outline: none; border-color: var(--accent-gold); }
+.colophon-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.dl-unlock-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem;
+}
+
+.dl-key-input {
+  width: 100%;
+  padding: 0.72rem 0.95rem;
+  background: var(--bg-forest);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-light);
+  font-size: 0.9rem;
+  letter-spacing: 0.08em;
+}
+
+.dl-key-input:focus {
+  outline: none;
+  border-color: var(--accent-gold);
+}
+
+.dl-status {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 0.84rem;
+  color: var(--accent-gold);
+}
+
+.dl-status.is-error {
+  color: #E89A6C;
+}
+
+.dl-list {
+  display: grid;
+  border-top: 1px solid var(--border-light);
+}
+
+.dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.85rem;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.dl-row-meta { min-width: 0; }
+.dl-row-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dl-row-sub {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  margin-top: 0.15rem;
+}
+
+.dl-locked-pill {
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  border: 1px solid var(--border-light);
+  padding: 0.35rem 0.65rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .dl-unlock-form { grid-template-columns: 1fr; }
+}
+
 .dialog-actions { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
 .copy-status { margin: 0; min-height: 1.2em; font-size: 0.82rem; color: var(--accent-gold); }
 

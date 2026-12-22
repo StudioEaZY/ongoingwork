@@ -1,84 +1,65 @@
 {
-  "version": 1,
-  "algorithm": "AES-256-GCM",
-  "kdf": "PBKDF2-SHA256",
-  "iterations": 120000,
-  "salt": "9doe7otHXhyv6UUylubd8A==",
-  "check": "uBEFMuXS5NwGfEdOwUHpf0o57wl/z2i82VDq8FmdZtCAMYlhnN34E6wvXQaOWYpQmTE=",
-  "count": 15,
+  "version": 2,
+  "seed": "/nFPrAYoQe5iSNTUMn9d1qhC0IcsWOLk+FmZsH4ChEs=",
+  "count": 12,
   "entries": {
     "assets/layers/01-main-bg.webp": {
-      "file": "vault/88e76771c9bb0796e0.bin",
+      "file": "preview-vault/e6c72e4deb03e16d3c.bin",
       "mime": "image/webp",
       "bytes": 135584
     },
     "assets/layers/02-foliage-mid.webp": {
-      "file": "vault/0308af117bac2d716b.bin",
+      "file": "preview-vault/dd083460df772a9cfb.bin",
       "mime": "image/webp",
       "bytes": 353230
     },
     "assets/layers/03-archway.webp": {
-      "file": "vault/8694946f6696739ba8.bin",
+      "file": "preview-vault/3ffaebd0f31e895db6.bin",
       "mime": "image/webp",
       "bytes": 134702
     },
     "assets/layers/04-foliage-near.webp": {
-      "file": "vault/89d50d36f3ec388688.bin",
+      "file": "preview-vault/2e205c11b52022cfa3.bin",
       "mime": "image/webp",
       "bytes": 656998
     },
     "assets/layers/05-atmosphere.webp": {
-      "file": "vault/4907d7a7a4a81e434e.bin",
+      "file": "preview-vault/7491292a6a8e49b975.bin",
       "mime": "image/webp",
       "bytes": 133142
     },
     "assets/layers/06-typography.webp": {
-      "file": "vault/3dc86d849e47c9402c.bin",
+      "file": "preview-vault/336f5fa5d37bbb7e28.bin",
       "mime": "image/webp",
       "bytes": 104388
     },
     "assets/media/hero-water-sunlight.webp": {
-      "file": "vault/bd46f4de4924aa741c.bin",
+      "file": "preview-vault/f82be8d49503bac196.bin",
       "mime": "image/webp",
       "bytes": 96552
     },
     "assets/media/lifestyle-morning-table.webp": {
-      "file": "vault/93f81e410c03e10e7d.bin",
+      "file": "preview-vault/d85e2a99a20c1c6cad.bin",
       "mime": "image/webp",
       "bytes": 91062
     },
     "assets/media/lifestyle-open-pages.webp": {
-      "file": "vault/f9e5979c11b92c4749.bin",
+      "file": "preview-vault/8f41ac14182c555799.bin",
       "mime": "image/webp",
       "bytes": 112122
     },
-    "assets/source/author-portrait.jpg": {
-      "file": "vault/09cce121aa54960cb5.bin",
-      "mime": "image/jpeg",
-      "bytes": 200324
-    },
     "assets/source/author-portrait.webp": {
-      "file": "vault/79bc0f862ab50d8c82.bin",
+      "file": "preview-vault/dc4953b02841325980.bin",
       "mime": "image/webp",
       "bytes": 137462
     },
-    "assets/source/back-cover.jpg": {
-      "file": "vault/75955d8756e046400c.bin",
-      "mime": "image/jpeg",
-      "bytes": 896590
-    },
     "assets/source/back-cover.webp": {
-      "file": "vault/75bea3d25c53614940.bin",
+      "file": "preview-vault/5848316754565c41e7.bin",
       "mime": "image/webp",
       "bytes": 767730
     },
-    "assets/source/front-cover.jpg": {
-      "file": "vault/f9030d7a21cacabc17.bin",
-      "mime": "image/jpeg",
-      "bytes": 412076
-    },
     "assets/source/front-cover.webp": {
-      "file": "vault/f229b8d20a86c2059f.bin",
+      "file": "preview-vault/3b60b391d49c1aacc2.bin",
       "mime": "image/webp",
       "bytes": 227010
     }

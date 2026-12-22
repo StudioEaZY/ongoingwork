@@ -1,9 +1,11 @@
 /* ============================================================================
-   StudioEaZY Ongoing Work — Protected Interactive Presentation Engine
-   - End-to-end AES-256-GCM vault decryption strictly in memory (zero raw URLs)
-   - Canvas rendering (no <img> tags or blob: URLs) + toDataURL/toBlob lock
+   StudioEaZY Ongoing Work — Interactive Presentation & Encrypted Download Vault
+   - Direct entry into the Living Archway Hero (no annoying entry password wall)
+   - Zero <img> tags / raw URLs in repo or Network tab (obfuscated preview-vault/*.bin)
+   - Protected <canvas> rendering + diagonal proof watermark + right-click/save block
+   - Per-delivery AES-256-GCM key exclusively protects clean unwatermarked Download Files
    - Final Affinity Master JPG always on top at rest, fading into 6 PSD planes
-   - Live Amazon KDP page-count spine math + 3D exploded layer stack
+   - Live Amazon KDP page-count spine math + 7-plane exploded layer showcase
    ============================================================================ */
 
 (() => {
@@ -15,10 +17,11 @@
   const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
 
   let config = null;
-  let vaultManifest = null;
-  let derivedKey = null;
-  const bitmapCache = new Map(); // logical path -> ImageBitmap? (decoded on demand)
-  const rawBufferCache = new Map(); // logical path -> { bytes: ArrayBuffer, mime: string }
+  let previewManifest = null;
+  let previewSeedBytes = null;
+  let downloadsManifest = null;
+  let downloadAesKey = null;
+  const rawBufferCache = new Map();
 
   let activeEdition = null;
   let activePreset = "showcase";
@@ -58,7 +61,7 @@
     const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
     HTMLCanvasElement.prototype.toDataURL = function (...args) {
       if (this.dataset?.protected === "1") {
-        showToast("Protected client preview — print files release upon approval.");
+        showToast("Protected preview — use Download Files with your key.");
         throw new Error("Export disabled on protected preview canvas.");
       }
       return origToDataURL.apply(this, args);
@@ -67,7 +70,7 @@
     const origToBlob = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob = function (cb, ...args) {
       if (this.dataset?.protected === "1") {
-        showToast("Protected client preview — print files release upon approval.");
+        showToast("Protected preview — use Download Files with your key.");
         if (typeof cb === "function") cb(null);
         return;
       }
@@ -77,7 +80,7 @@
     document.addEventListener("contextmenu", (e) => {
       if (!e.target.closest("input, textarea")) {
         e.preventDefault();
-        showToast("Protected preview — right-click save is disabled.");
+        showToast("Protected preview — use Download Files with your key.");
       }
     });
 
@@ -95,17 +98,27 @@
       if (blocked) {
         e.preventDefault();
         e.stopPropagation();
-        showToast("Protected client preview — print files release upon approval.");
+        showToast("Protected preview — use Download Files with your key.");
       }
     }, true);
   }
 
-  /* ---------------- WebCrypto AES-256-GCM Vault ---------------- */
+  /* ---------------- Preview Stream & WebCrypto AES-256-GCM ---------------- */
   function b64ToBytes(b64) {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return bytes;
+  }
+
+  function unxorStream(buf, seedBytes) {
+    const src = new Uint8Array(buf);
+    const out = new Uint8Array(src.length);
+    const slen = seedBytes.length;
+    for (let i = 0; i < src.length; i++) {
+      out[i] = src[i] ^ seedBytes[i % slen] ^ ((i * 31) & 0xff);
+    }
+    return out.buffer;
   }
 
   async function deriveAesKey(passphrase, saltB64, iterations) {
@@ -120,22 +133,22 @@
     );
   }
 
-  async function decryptBytes(key, buf) {
+  async function decryptAesGcm(key, buf) {
     const raw = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
     const iv = raw.slice(0, 12);
     const payload = raw.slice(12);
     return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, payload);
   }
 
-  async function loadAssetBuffer(logicalPath) {
+  async function loadPreviewBuffer(logicalPath) {
     if (rawBufferCache.has(logicalPath)) return rawBufferCache.get(logicalPath);
-    if (vaultManifest) {
-      const meta = vaultManifest.entries?.[logicalPath];
-      if (!meta) throw new Error(`Missing vault entry: ${logicalPath}`);
+    if (previewManifest && previewSeedBytes) {
+      const meta = previewManifest.entries?.[logicalPath];
+      if (!meta) throw new Error(`Missing preview vault entry: ${logicalPath}`);
       const res = await fetch(meta.file, { cache: "no-store" });
-      if (!res.ok) throw new Error(`Failed vault fetch: ${meta.file}`);
-      const encBuf = await res.arrayBuffer();
-      const plain = await decryptBytes(derivedKey, encBuf);
+      if (!res.ok) throw new Error(`Failed preview fetch: ${meta.file}`);
+      const obf = await res.arrayBuffer();
+      const plain = unxorStream(obf, previewSeedBytes);
       const item = { bytes: plain, mime: meta.mime || "image/webp" };
       rawBufferCache.set(logicalPath, item);
       return item;
@@ -143,8 +156,7 @@
     const res = await fetch(logicalPath, { cache: "no-store" });
     if (!res.ok) throw new Error(`Failed asset fetch: ${logicalPath}`);
     const bytes = await res.arrayBuffer();
-    const mime = res.headers.get("content-type") || "image/webp";
-    const item = { bytes, mime };
+    const item = { bytes, mime: res.headers.get("content-type") || "image/webp" };
     rawBufferCache.set(logicalPath, item);
     return item;
   }
@@ -173,7 +185,7 @@
   async function paintCanvas(canvas, logicalPath, watermark = false) {
     if (!canvas || !logicalPath) return;
     try {
-      const { bytes, mime } = await loadAssetBuffer(logicalPath);
+      const { bytes, mime } = await loadPreviewBuffer(logicalPath);
       const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
@@ -189,9 +201,10 @@
 
   async function paintAllStaticCanvases() {
     const a = config?.assets || {};
-    const canvases = $$("canvas[data-asset-key]");
     await Promise.all(
-      canvases.map((c) => paintCanvas(c, a[c.dataset.assetKey], c.dataset.watermark === "1"))
+      $$("canvas[data-asset-key]").map((c) =>
+        paintCanvas(c, a[c.dataset.assetKey], c.dataset.watermark === "1")
+      )
     );
   }
 
@@ -268,7 +281,7 @@
     if (approvalPages && !approvalPages.dataset.userEdited) approvalPages.value = String(pages);
   }
 
-  /* ---------------- Build Living Hero & Exploded Layer Stack ---------------- */
+  /* ---------------- Living Hero & 7-Plane Exploded Stack ---------------- */
   async function buildLayers(layers) {
     const heroContainer = $("#living-cover");
     const stack = $("#layer-stack-3d");
@@ -283,12 +296,12 @@
       .join("");
 
     stack.innerHTML = layers
-      .map((l) => {
-        return `<div class="exploded-plane" data-plane-id="${escapeHtml(l.id)}"><canvas class="protected-canvas" data-protected="1" ${l.isMaster ? 'data-watermark="1"' : ""} data-plane-canvas="${escapeHtml(l.id)}" aria-hidden="true"></canvas></div>`;
-      })
+      .map(
+        (l) =>
+          `<div class="exploded-plane" data-plane-id="${escapeHtml(l.id)}"><canvas class="protected-canvas" data-protected="1" ${l.isMaster ? 'data-watermark="1"' : ""} data-plane-canvas="${escapeHtml(l.id)}" aria-hidden="true"></canvas></div>`
+      )
       .join("");
 
-    // Paint both Hero and Exploded Stack canvases from cached decrypted bytes
     await Promise.all(
       layers.flatMap((l) => [
         paintCanvas(heroContainer.querySelector(`[data-layer-id="${l.id}"]`), l.src, Boolean(l.isMaster)),
@@ -296,7 +309,6 @@
       ])
     );
 
-    // Top-to-bottom order like Photoshop/Affinity Layers panel
     const reversed = [...layers].reverse();
     toggles.innerHTML = reversed
       .map(
@@ -330,15 +342,13 @@
       });
     });
 
-    const slider = $("#explode-slider");
-    slider.addEventListener("input", () => {
-      explodePct = Number(slider.value);
+    $("#explode-slider").addEventListener("input", (e) => {
+      explodePct = Number(e.target.value);
       updateExplodedStack();
     });
-
-    $$("[data-layer-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => setLayerPreset(btn.dataset.layerPreset));
-    });
+    $$("[data-layer-preset]").forEach((btn) =>
+      btn.addEventListener("click", () => setLayerPreset(btn.dataset.layerPreset))
+    );
 
     updateExplodedStack();
   }
@@ -358,11 +368,10 @@
 
   function updateExplodedStack() {
     const stack = $("#layer-stack-3d");
-    const readout = $("#explode-readout");
     const layers = config?.layers || [];
     if (!stack || !layers.length) return;
 
-    readout.textContent = `${explodePct}%`;
+    $("#explode-readout").textContent = `${explodePct}%`;
     const factor = explodePct / 100;
 
     if (layerPreset === "composite" && explodePct === 0) {
@@ -377,12 +386,128 @@
     const center = (layers.length - 1) / 2;
     layers.forEach((l, i) => {
       const plane = $(`.exploded-plane[data-plane-id="${l.id}"]`);
-      if (!plane) return;
-      plane.style.transform = `translateZ(${((i - center) * gap * factor).toFixed(1)}px)`;
+      if (plane) plane.style.transform = `translateZ(${((i - center) * gap * factor).toFixed(1)}px)`;
     });
   }
 
-  /* ---------------- Populate Copy & Controls ---------------- */
+  /* ---------------- Download Files Encrypted Vault Dialog ---------------- */
+  function renderDownloadsList() {
+    const container = $("#dl-list");
+    if (!container) return;
+    const entries = downloadsManifest?.entries || [];
+    if (!entries.length) {
+      container.innerHTML = `<div class="dl-row"><div class="dl-row-meta"><div class="dl-row-name">Clean deliverables available after deployment</div><div class="dl-row-sub">Local preview mode detected.</div></div></div>`;
+      return;
+    }
+
+    const unlocked = Boolean(downloadAesKey);
+    container.innerHTML = entries
+      .map(
+        (item) => `
+      <div class="dl-row">
+        <div class="dl-row-meta">
+          <div class="dl-row-name">${escapeHtml(item.label)}</div>
+          <div class="dl-row-sub">${escapeHtml(item.fileName)} · ${escapeHtml(item.sizeLabel)}</div>
+        </div>
+        ${
+          unlocked
+            ? `<button type="button" class="btn btn-accent" data-dl-id="${escapeHtml(item.id)}">Download</button>`
+            : `<span class="dl-locked-pill">Locked</span>`
+        }
+      </div>`
+      )
+      .join("");
+
+    if (unlocked) {
+      $$("[data-dl-id]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const item = entries.find((e) => e.id === btn.dataset.dlId);
+          if (!item) return;
+          const origLabel = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = "Decrypting…";
+          try {
+            const res = await fetch(item.file, { cache: "no-store" });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const encBuf = await res.arrayBuffer();
+            const plain = await decryptAesGcm(downloadAesKey, encBuf);
+            const url = URL.createObjectURL(new Blob([plain], { type: item.mime }));
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = item.fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+            btn.textContent = "Saved";
+            setTimeout(() => {
+              btn.disabled = false;
+              btn.textContent = origLabel;
+            }, 1400);
+          } catch (err) {
+            console.error("Download decrypt error:", err);
+            btn.disabled = false;
+            btn.textContent = "Retry";
+            const status = $("#dl-status");
+            status.classList.add("is-error");
+            status.textContent = "Could not decrypt file. Please re-enter your key.";
+          }
+        });
+      });
+    }
+  }
+
+  function initDownloadDialog() {
+    const dlg = $("#download-dialog");
+    const form = $("#download-unlock-form");
+    const input = $("#dl-key-input");
+    const btn = $("#dl-unlock-btn");
+    const status = $("#dl-status");
+
+    $$("[data-open-downloads]").forEach((b) =>
+      b.addEventListener("click", () => {
+        renderDownloadsList();
+        dlg.showModal();
+      })
+    );
+    $("#close-downloads").addEventListener("click", () => dlg.close());
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!downloadsManifest) {
+        status.classList.remove("is-error");
+        status.textContent = "No encrypted download manifest in local mode.";
+        return;
+      }
+      const keyStr = input.value.trim();
+      status.classList.remove("is-error");
+      status.textContent = "";
+      btn.disabled = true;
+      btn.textContent = "Verifying…";
+
+      try {
+        const key = await deriveAesKey(keyStr, downloadsManifest.salt, downloadsManifest.iterations);
+        const plainBuf = await decryptAesGcm(key, b64ToBytes(downloadsManifest.check));
+        const checkText = new TextDecoder().decode(plainBuf);
+        if (checkText !== "STUDIOEAZY-DOWNLOADS-V2") throw new Error("Mismatch");
+        downloadAesKey = key;
+        status.textContent = "Unlocked — clean unwatermarked files ready to download.";
+        btn.textContent = "Unlocked";
+        renderDownloadsList();
+      } catch {
+        btn.disabled = false;
+        btn.textContent = "Unlock Downloads";
+        status.classList.add("is-error");
+        status.textContent = "Invalid download key. Please check your key and try again.";
+        input.focus();
+      }
+    });
+  }
+
+  /* ---------------- Populate Content ---------------- */
   async function populateContent(cfg) {
     config = cfg;
     currentPages = cfg.book.pageCount || 546;
@@ -500,7 +625,6 @@
 
     if (cfg.editions?.length) setEdition(cfg.editions[0].id);
 
-    // Decrypt & paint all protected canvases strictly in memory
     await Promise.all([paintAllStaticCanvases(), buildLayers(cfg.layers || [])]);
   }
 
@@ -656,7 +780,6 @@
       if (sideL) sideL.style.opacity = sideFade;
       if (sideR) sideR.style.opacity = sideFade;
 
-      // Fade out exact Final Master overlay as soon as scroll or pointer moves
       const pointerMag = Math.hypot(pointerX, pointerY);
       const motionEngage = Math.min(1, Math.max(p / 0.06, (pointerMag - 0.04) / 0.14));
 
@@ -769,125 +892,41 @@
     });
   }
 
-  /* ---------------- Unlock Flow & Boot ---------------- */
-  async function verifyKey(candidate) {
-    if (!vaultManifest) return true;
-    try {
-      const key = await deriveAesKey(candidate, vaultManifest.salt, vaultManifest.iterations);
-      const checkBytes = b64ToBytes(vaultManifest.check);
-      const plainBuf = await decryptBytes(key, checkBytes);
-      const text = new TextDecoder().decode(plainBuf);
-      if (text !== "STUDIOEAZY-VERIFIED-V1") return false;
-      derivedKey = key;
-      return true;
-    } catch {
-      return false;
+  /* ---------------- Boot ---------------- */
+  async function boot() {
+    installProtectionLayer();
+
+    const [pRes, dRes, cfgRes] = await Promise.all([
+      fetch("preview-manifest.json", { cache: "no-store" }).catch(() => null),
+      fetch("downloads-manifest.json", { cache: "no-store" }).catch(() => null),
+      fetch("project.config.json", { cache: "no-store" }),
+    ]);
+
+    if (pRes && pRes.ok) {
+      previewManifest = await pRes.json();
+      previewSeedBytes = b64ToBytes(previewManifest.seed);
     }
-  }
+    if (dRes && dRes.ok) {
+      downloadsManifest = await dRes.json();
+    }
 
-  async function revealPresentation() {
-    const gate = $("#access-gate");
-    const loader = $("#stage-loader");
-    const shell = $("#main-shell");
-
-    gate.hidden = true;
-    if (!isScreenshot) loader.hidden = false;
-
-    const cfgRes = await fetch("project.config.json", { cache: "no-store" });
     const cfg = await cfgRes.json();
     await populateContent(cfg);
 
     initBookInteraction();
     initApprovalDialog();
+    initDownloadDialog();
     applyBookTransform();
 
-    document.body.classList.remove("is-locked");
-    shell.hidden = false;
-
+    const loader = $("#stage-loader");
     if (isScreenshot) {
       loader.style.display = "none";
-      if (params.get("scrollY")) window.scrollTo(0, Number(params.get("scrollY")));
-      if (params.get("preset")) setPreset(params.get("preset"));
-      if (params.get("edition")) setEdition(params.get("edition"));
-      if (params.get("guides") === "1") {
-        $("#guides-toggle").checked = true;
-        $("#book-viewport").classList.add("guides-on");
-      }
-      if (params.get("pages")) {
-        currentPages = Number(params.get("pages"));
-        $("#page-count-input").value = String(currentPages);
-        $("#page-count-range").value = String(currentPages);
-        updateSpineMetrics();
-      }
-      if (params.get("layerPreset")) setLayerPreset(params.get("layerPreset"));
-      if (params.get("modal") === "1") $("#approval-dialog").showModal();
       document.body.id = "screenshot-ready";
     } else {
       loader.classList.add("is-done");
     }
 
     startLoop();
-  }
-
-  async function boot() {
-    installProtectionLayer();
-
-    // Check if an encrypted vault manifest is present (deployed mode)
-    try {
-      const mRes = await fetch("vault-manifest.json", { cache: "no-store" });
-      if (mRes.ok) vaultManifest = await mRes.json();
-    } catch {
-      vaultManifest = null;
-    }
-
-    // Local unencrypted preview: skip gate
-    if (!vaultManifest) {
-      await revealPresentation();
-      return;
-    }
-
-    // Pre-title the gate cleanly
-    try {
-      const cfgRes = await fetch("project.config.json", { cache: "no-store" });
-      if (cfgRes.ok) {
-        const previewCfg = await cfgRes.json();
-        if (previewCfg.theme) applyTheme(previewCfg.theme);
-        if (previewCfg.book?.title) $("#gate-title").textContent = previewCfg.book.title;
-      }
-    } catch {}
-
-    // Support ?key=... or cached sessionStorage key
-    const storageKey = `eazy_key_${location.pathname}`;
-    const candidate = params.get("key") || sessionStorage.getItem(storageKey);
-    if (candidate && (await verifyKey(candidate.trim()))) {
-      sessionStorage.setItem(storageKey, candidate.trim());
-      await revealPresentation();
-      return;
-    }
-
-    if (isScreenshot) document.body.id = "screenshot-ready";
-
-    $("#gate-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const input = $("#gate-key-input");
-      const btn = $("#gate-submit-btn");
-      const err = $("#gate-error");
-      const keyStr = input.value.trim();
-      err.textContent = "";
-      btn.disabled = true;
-      btn.textContent = "Decrypting…";
-
-      const ok = await verifyKey(keyStr);
-      if (!ok) {
-        btn.disabled = false;
-        btn.textContent = "Unlock Presentation";
-        err.textContent = "Invalid delivery access key. Please double-check and try again.";
-        input.focus();
-        return;
-      }
-      sessionStorage.setItem(storageKey, keyStr);
-      await revealPresentation();
-    });
   }
 
   boot();
