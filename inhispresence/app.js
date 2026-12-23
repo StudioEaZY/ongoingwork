@@ -20,6 +20,8 @@
   let previewSeedBytes = null;
   let downloadsManifest = null;
   let downloadAesKey = null;
+  let activeDlTab = "all";
+  const selectedDlIds = new Set();
   const rawBufferCache = new Map();
   const pendingFetchCache = new Map();
 
@@ -463,49 +465,163 @@
     }
   }
 
-  /* ---------------- Download Files Encrypted Vault Dialog ---------------- */
+  /* ---------------- Categorized Hi-Res Download Vault + Zero-Rebuild Auto-Unlock ---------------- */
+  const DL_CAT_LABELS = {
+    all: "All Files",
+    delivery: "Delivery Files",
+    mockups: "Mockups",
+    extras: "Extras",
+  };
+
+  async function tryAutoUnlockFromState() {
+    if (downloadAesKey || !downloadsManifest) return false;
+    try {
+      const res = await fetch("unlock-state.json", { cache: "no-store" });
+      if (!res.ok) return false;
+      const state = await res.json();
+      if (!state?.unlocked || !state?.key) return false;
+      const key = await deriveAesKey(state.key, downloadsManifest.salt, downloadsManifest.iterations);
+      const checkText = new TextDecoder().decode(await decryptAesGcm(key, b64ToBytes(downloadsManifest.check)));
+      if (checkText !== "STUDIOEAZY-DOWNLOADS-V2") return false;
+      downloadAesKey = key;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function filteredDlEntries() {
+    const entries = downloadsManifest?.entries || [];
+    if (activeDlTab === "all") return entries;
+    return entries.filter((e) => (e.category || "delivery") === activeDlTab);
+  }
+
+  function updateBatchBar() {
+    const bar = $("#dl-batch-bar");
+    const batchBtn = $("#dl-batch-btn");
+    const selectAll = $("#dl-select-all");
+    const selectLabel = $("#dl-select-label");
+    if (!bar || !batchBtn) return;
+
+    const unlocked = Boolean(downloadAesKey);
+    const items = filteredDlEntries();
+    bar.hidden = !unlocked || items.length === 0;
+    if (!unlocked) return;
+
+    const totalSelected = selectedDlIds.size;
+    batchBtn.disabled = totalSelected === 0;
+    batchBtn.textContent = `Download Selected (${totalSelected})`;
+
+    const tabSelected = items.filter((e) => selectedDlIds.has(e.id)).length;
+    selectAll.checked = items.length > 0 && tabSelected === items.length;
+    selectAll.indeterminate = tabSelected > 0 && tabSelected < items.length;
+    selectLabel.textContent = activeDlTab === "all" ? `Select all (${items.length})` : `Select all in ${DL_CAT_LABELS[activeDlTab]} (${items.length})`;
+  }
+
+  function renderDownloadTabs() {
+    const tabsEl = $("#dl-tabs");
+    if (!tabsEl) return;
+    const entries = downloadsManifest?.entries || [];
+    const counts = {
+      all: entries.length,
+      delivery: entries.filter((e) => (e.category || "delivery") === "delivery").length,
+      mockups: entries.filter((e) => e.category === "mockups").length,
+      extras: entries.filter((e) => e.category === "extras").length,
+    };
+    const order = ["all", "delivery", "mockups", "extras"].filter((k) => k === "all" || counts[k] > 0);
+    tabsEl.innerHTML = order
+      .map(
+        (k) => `<button type="button" role="tab" aria-selected="${activeDlTab === k}" class="dl-tab ${activeDlTab === k ? "is-active" : ""}" data-dl-tab="${k}">${DL_CAT_LABELS[k]}<span class="dl-tab-count">(${counts[k]})</span></button>`
+      )
+      .join("");
+    $$("[data-dl-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeDlTab = btn.dataset.dlTab;
+        renderDownloadTabs();
+        renderDownloadsList();
+      });
+    });
+  }
+
+  async function saveEncryptedEntry(item) {
+    const res = await fetch(item.file, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const plain = await decryptAesGcm(downloadAesKey, await res.arrayBuffer());
+    const url = URL.createObjectURL(new Blob([plain], { type: item.mime }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = item.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function syncUnlockChrome() {
+    const unlocked = Boolean(downloadAesKey);
+    $("#download-unlock-form").hidden = unlocked;
+    $("#dl-unlocked-banner").hidden = !unlocked;
+    if (unlocked) {
+      $("#dl-status").classList.remove("is-error");
+      $("#dl-status").textContent = "";
+    }
+  }
+
   function renderDownloadsList() {
     const container = $("#dl-list");
     if (!container) return;
-    const entries = downloadsManifest?.entries || [];
+    syncUnlockChrome();
+    renderDownloadTabs();
+
+    const entries = filteredDlEntries();
     if (!entries.length) {
-      container.innerHTML = `<div class="dl-row"><div class="dl-row-meta"><div class="dl-row-name">Clean deliverables available after deployment</div><div class="dl-row-sub">Local preview mode detected.</div></div></div>`;
+      container.innerHTML = `<div class="dl-row is-locked-row"><div class="dl-thumb"><span class="dl-thumb-badge">FILE</span></div><div class="dl-row-meta"><div class="dl-row-name">No files in this category</div><div class="dl-row-sub">Check another tab or redeploy with files attached.</div></div></div>`;
+      updateBatchBar();
       return;
     }
+
     const unlocked = Boolean(downloadAesKey);
     container.innerHTML = entries
-      .map(
-        (item) => `
-      <div class="dl-row">
+      .map((item) => {
+        const cat = DL_CAT_LABELS[item.category || "delivery"] || "File";
+        const thumbHtml = item.thumbKey
+          ? `<canvas class="protected-canvas" data-protected="1" data-dl-thumb="${escapeHtml(item.thumbKey)}" aria-hidden="true"></canvas>`
+          : `<span class="dl-thumb-badge">${escapeHtml(item.ext || "FILE")}</span>`;
+        const checked = selectedDlIds.has(item.id) ? "checked" : "";
+        return `
+      <div class="dl-row ${unlocked ? "" : "is-locked-row"}">
+        ${unlocked ? `<input type="checkbox" class="dl-row-check" data-dl-check="${escapeHtml(item.id)}" ${checked} aria-label="Select ${escapeHtml(item.label)}" />` : ""}
+        <div class="dl-thumb">${thumbHtml}</div>
         <div class="dl-row-meta">
           <div class="dl-row-name">${escapeHtml(item.label)}</div>
-          <div class="dl-row-sub">${escapeHtml(item.fileName)} · ${escapeHtml(item.sizeLabel)}</div>
+          <div class="dl-row-sub"><span class="dl-cat-tag">${escapeHtml(cat)}</span>${escapeHtml(item.fileName)} · ${escapeHtml(item.sizeLabel)}</div>
         </div>
         ${unlocked ? `<button type="button" class="btn btn-accent" data-dl-id="${escapeHtml(item.id)}">Download</button>` : `<span class="dl-locked-pill">Locked</span>`}
-      </div>`
-      )
+      </div>`;
+      })
       .join("");
 
+    // Paint thumbnails from cached preview-vault (zero extra network bytes if already viewed)
+    $$("[data-dl-thumb]").forEach((c) => paintCanvas(c, c.dataset.dlThumb, false));
+
     if (unlocked) {
+      $$("[data-dl-check]").forEach((cb) => {
+        cb.addEventListener("change", () => {
+          if (cb.checked) selectedDlIds.add(cb.dataset.dlCheck);
+          else selectedDlIds.delete(cb.dataset.dlCheck);
+          updateBatchBar();
+        });
+      });
+
       $$("[data-dl-id]").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          const item = entries.find((e) => e.id === btn.dataset.dlId);
+          const item = (downloadsManifest?.entries || []).find((e) => e.id === btn.dataset.dlId);
           if (!item) return;
           const origLabel = btn.textContent;
           btn.disabled = true;
           btn.textContent = "Decrypting…";
           try {
-            const res = await fetch(item.file, { cache: "no-store" });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const plain = await decryptAesGcm(downloadAesKey, await res.arrayBuffer());
-            const url = URL.createObjectURL(new Blob([plain], { type: item.mime }));
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = item.fileName;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 4000);
+            await saveEncryptedEntry(item);
             btn.textContent = "Saved";
             setTimeout(() => { btn.disabled = false; btn.textContent = origLabel; }, 1400);
           } catch (err) {
@@ -519,15 +635,49 @@
         });
       });
     }
+
+    updateBatchBar();
   }
 
   function initDownloadDialog() {
     const dlg = $("#download-dialog");
     const status = $("#dl-status");
     const btn = $("#dl-unlock-btn");
-    $$("[data-open-downloads]").forEach((b) => b.addEventListener("click", () => { renderDownloadsList(); dlg.showModal(); }));
+
+    $$("[data-open-downloads]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        await tryAutoUnlockFromState();
+        renderDownloadsList();
+        dlg.showModal();
+      })
+    );
     $("#close-downloads").addEventListener("click", () => dlg.close());
     dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+
+    $("#dl-select-all").addEventListener("change", (e) => {
+      const items = filteredDlEntries();
+      if (e.target.checked) items.forEach((item) => selectedDlIds.add(item.id));
+      else items.forEach((item) => selectedDlIds.delete(item.id));
+      renderDownloadsList();
+    });
+
+    $("#dl-batch-btn").addEventListener("click", async () => {
+      const batchBtn = $("#dl-batch-btn");
+      const targets = (downloadsManifest?.entries || []).filter((e) => selectedDlIds.has(e.id));
+      if (!targets.length || !downloadAesKey) return;
+      batchBtn.disabled = true;
+      for (let i = 0; i < targets.length; i++) {
+        batchBtn.textContent = `Decrypting ${i + 1} of ${targets.length}…`;
+        try {
+          await saveEncryptedEntry(targets[i]);
+          await new Promise((r) => setTimeout(r, 260));
+        } catch (err) {
+          console.error("Batch download error:", targets[i].fileName, err);
+        }
+      }
+      batchBtn.textContent = "All Saved";
+      setTimeout(() => updateBatchBar(), 1600);
+    });
 
     $("#download-unlock-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -546,8 +696,6 @@
         const checkText = new TextDecoder().decode(await decryptAesGcm(key, b64ToBytes(downloadsManifest.check)));
         if (checkText !== "STUDIOEAZY-DOWNLOADS-V2") throw new Error("Mismatch");
         downloadAesKey = key;
-        status.textContent = "Unlocked — clean unwatermarked files ready to download.";
-        btn.textContent = "Unlocked";
         renderDownloadsList();
       } catch {
         btn.disabled = false;
@@ -940,6 +1088,7 @@
       previewSeedBytes = b64ToBytes(previewManifest.seed);
     }
     if (dRes && dRes.ok) downloadsManifest = await dRes.json();
+    tryAutoUnlockFromState();
 
     const cfg = await cfgRes.json();
     const { heroLayers } = populateContent(cfg);

@@ -1,38 +1,143 @@
 {
-  "version": 2,
+  "version": 3,
   "algorithm": "AES-256-GCM",
   "kdf": "PBKDF2-SHA256",
   "iterations": 120000,
-  "salt": "35gW2F7yiwIgvusZHZc32Q==",
-  "check": "Q6885D5uzk+vGonKt+49O8eaVP5uLqhdo87I9/a3n8pOOMqshS2H1Cioem8uCoUEL2Z+",
-  "count": 3,
+  "salt": "Cj1035MdwiXiJNbEHpftbg==",
+  "check": "c12A+69/GNeURBl+xZxMdmsFvhqsitYCWR2+CgLlUOXCwP929FCzSGDDqJK+Kvzlk4hG",
+  "count": 11,
   "entries": [
     {
-      "id": "4237a2037c7f4fa082",
+      "id": "cdf737d5380d20d173",
+      "category": "delivery",
       "fileName": "author-portrait.jpg",
+      "ext": "JPG",
       "label": "Author Portrait",
       "sizeLabel": "196 KB",
       "bytes": 200324,
       "mime": "image/jpeg",
-      "file": "downloads-vault/4237a2037c7f4fa082.enc"
+      "file": "downloads-vault/cdf737d5380d20d173.enc",
+      "thumbKey": "assets/source/author-portrait.webp"
     },
     {
-      "id": "e30ff64d49c3bbde14",
+      "id": "dd0268ebb9773efe58",
+      "category": "delivery",
       "fileName": "back-cover.jpg",
+      "ext": "JPG",
       "label": "Back Cover",
       "sizeLabel": "885 KB",
       "bytes": 906364,
       "mime": "image/jpeg",
-      "file": "downloads-vault/e30ff64d49c3bbde14.enc"
+      "file": "downloads-vault/dd0268ebb9773efe58.enc",
+      "thumbKey": "assets/source/back-cover.webp"
     },
     {
-      "id": "ebcb9a6ca94f77dd75",
+      "id": "1c839e63b472e23e0f",
+      "category": "delivery",
       "fileName": "front-cover.jpg",
+      "ext": "JPG",
       "label": "Front Cover",
       "sizeLabel": "402 KB",
       "bytes": 412076,
       "mime": "image/jpeg",
-      "file": "downloads-vault/ebcb9a6ca94f77dd75.enc"
+      "file": "downloads-vault/1c839e63b472e23e0f.enc",
+      "thumbKey": "assets/source/front-cover.webp"
+    },
+    {
+      "id": "1ac773f30112f97fc7",
+      "category": "mockups",
+      "fileName": "mockup-01-morning-table.jpg",
+      "ext": "JPG",
+      "label": "Mockup 01 Morning Table",
+      "sizeLabel": "339 KB",
+      "bytes": 346841,
+      "mime": "image/jpeg",
+      "file": "downloads-vault/1ac773f30112f97fc7.enc",
+      "thumbKey": "assets/mockups/mockup-01-morning-table.webp"
+    },
+    {
+      "id": "e4ff2f9650cd8193e2",
+      "category": "mockups",
+      "fileName": "mockup-02-bookstore-shelf.jpg",
+      "ext": "JPG",
+      "label": "Mockup 02 Bookstore Shelf",
+      "sizeLabel": "291 KB",
+      "bytes": 297765,
+      "mime": "image/jpeg",
+      "file": "downloads-vault/e4ff2f9650cd8193e2.enc",
+      "thumbKey": "assets/mockups/mockup-02-bookstore-shelf.webp"
+    },
+    {
+      "id": "9a3ae327f55a3418e0",
+      "category": "mockups",
+      "fileName": "mockup-03-reading-nook.jpg",
+      "ext": "JPG",
+      "label": "Mockup 03 Reading Nook",
+      "sizeLabel": "215 KB",
+      "bytes": 219808,
+      "mime": "image/jpeg",
+      "file": "downloads-vault/9a3ae327f55a3418e0.enc",
+      "thumbKey": "assets/mockups/mockup-03-reading-nook.webp"
+    },
+    {
+      "id": "ae7fede8447713cd50",
+      "category": "mockups",
+      "fileName": "mockup-04-wraparound-float.jpg",
+      "ext": "JPG",
+      "label": "Mockup 04 Wraparound Float",
+      "sizeLabel": "231 KB",
+      "bytes": 236308,
+      "mime": "image/jpeg",
+      "file": "downloads-vault/ae7fede8447713cd50.enc",
+      "thumbKey": "assets/mockups/mockup-04-wraparound-float.webp"
+    },
+    {
+      "id": "e87df320ff2662981d",
+      "category": "mockups",
+      "fileName": "mockup-05-tilted-grid.jpg",
+      "ext": "JPG",
+      "label": "Mockup 05 Tilted Grid",
+      "sizeLabel": "481 KB",
+      "bytes": 492482,
+      "mime": "image/jpeg",
+      "file": "downloads-vault/e87df320ff2662981d.enc",
+      "thumbKey": "assets/mockups/mockup-05-tilted-grid.webp"
+    },
+    {
+      "id": "06d32d094a19d0756f",
+      "category": "mockups",
+      "fileName": "mockup-06-open-pages.jpg",
+      "ext": "JPG",
+      "label": "Mockup 06 Open Pages",
+      "sizeLabel": "351 KB",
+      "bytes": 359658,
+      "mime": "image/jpeg",
+      "file": "downloads-vault/06d32d094a19d0756f.enc",
+      "thumbKey": "assets/mockups/mockup-06-open-pages.webp"
+    },
+    {
+      "id": "411db76bb4f3708166",
+      "category": "mockups",
+      "fileName": "mockup-07-launch-banner.jpg",
+      "ext": "JPG",
+      "label": "Mockup 07 Launch Banner",
+      "sizeLabel": "239 KB",
+      "bytes": 244941,
+      "mime": "image/jpeg",
+      "file": "downloads-vault/411db76bb4f3708166.enc",
+      "thumbKey": "assets/mockups/mockup-07-launch-banner.webp"
+    },
+    {
+      "id": "730b0cac20e56e0307",
+      "category": "extras",
+      "fileName": "To-Know-You-by-Name-KDP-Specs.txt",
+      "ext": "TXT",
+      "label": "To Know You By Name KDP Specs",
+      "sizeLabel": "2 KB",
+      "bytes": 1914,
+      "mime": "text/plain; charset=utf-8",
+      "file": "downloads-vault/730b0cac20e56e0307.enc",
+      "thumbKey": null
     }
   ]
 }

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=my06hr81" />
+  <link rel="stylesheet" href="styles.css?v=my0h8ofw" />
 </head>
 <body>
   <div id="protect-toast" class="protect-toast" role="status" aria-live="polite"></div>
@@ -414,15 +414,19 @@
     </div>
   </footer>
 
-  <!-- NATIVE DIALOG: ENCRYPTED DELIVERABLES DOWNLOAD VAULT -->
-  <dialog id="download-dialog" class="approval-dialog" aria-labelledby="download-heading">
+  <!-- NATIVE DIALOG: CATEGORIZED HI-RES DELIVERABLES DOWNLOAD VAULT -->
+  <dialog id="download-dialog" class="approval-dialog dl-dialog" aria-labelledby="download-heading">
     <div class="dialog-inner">
       <div class="dialog-head">
         <div>
-          <h2 id="download-heading">Download Clean Files</h2>
-          <p class="dialog-sub">Enter your delivery download key to decrypt unwatermarked high-resolution files.</p>
+          <h2 id="download-heading">Download Hi-Res Files</h2>
+          <p class="dialog-sub">Full-resolution unwatermarked originals organized by category. Previews stay protected until unlocked.</p>
         </div>
         <button type="button" class="icon-close" id="close-downloads" aria-label="Close download vault">×</button>
+      </div>
+
+      <div id="dl-unlocked-banner" class="dl-unlocked-banner" hidden>
+        <strong>Downloads Unlocked</strong> — select individual files or download your batch in full resolution.
       </div>
 
       <form id="download-unlock-form" class="dl-unlock-form" autocomplete="off">
@@ -439,8 +443,18 @@
       </form>
       <p class="dl-status" id="dl-status" aria-live="polite"></p>
 
+      <div class="dl-tabs" id="dl-tabs" role="tablist" aria-label="Download categories"></div>
+
+      <div class="dl-batch-bar" id="dl-batch-bar" hidden>
+        <label class="dl-select-all">
+          <input type="checkbox" id="dl-select-all" />
+          <span id="dl-select-label">Select all in tab</span>
+        </label>
+        <button type="button" class="btn btn-accent" id="dl-batch-btn" disabled>Download Selected (0)</button>
+      </div>
+
       <div class="dl-list" id="dl-list"></div>
-      <p class="fine-note">Previews remain watermarked and protected in the browser. Clean unwatermarked masters decrypt strictly when unlocked with your key.</p>
+      <p class="fine-note">All downloads decrypt full-resolution unwatermarked files (.jpg / .txt / print files) straight from the encrypted vault.</p>
     </div>
   </dialog>
 
@@ -492,6 +506,6 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=my06hr81" defer></script>
+  <script src="app.js?v=my0h8ofw" defer></script>
 </body>
 </html>
