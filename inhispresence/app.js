@@ -1,5 +1,5 @@
 /* ============================================================================
-   StudioEaZY 🤝 Client — Interactive Presentation & Encrypted Download Vault
+   StudioEaZY 🤝 Client - Interactive Presentation & Encrypted Download Vault
    - Direct entry into the 6-plane PSD Living Archway Hero (instant progressive paint)
    - True IntersectionObserver lazy loading for 7+ real-world mockup canvases
    - Mobile Layer Peel Scrubber, Auto-Spinning 3D Book Studio, Fidelity Prev/Next
@@ -67,7 +67,7 @@
     const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
     HTMLCanvasElement.prototype.toDataURL = function (...args) {
       if (this.dataset?.protected === "1") {
-        showToast("Protected preview — use Download Files with your key.");
+        showToast("Protected preview - use Download Files with your key.");
         throw new Error("Export disabled on protected preview canvas.");
       }
       return origToDataURL.apply(this, args);
@@ -76,7 +76,7 @@
     const origToBlob = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob = function (cb, ...args) {
       if (this.dataset?.protected === "1") {
-        showToast("Protected preview — use Download Files with your key.");
+        showToast("Protected preview - use Download Files with your key.");
         if (typeof cb === "function") cb(null);
         return;
       }
@@ -86,7 +86,7 @@
     document.addEventListener("contextmenu", (e) => {
       if (!e.target.closest("input, textarea")) {
         e.preventDefault();
-        showToast("Protected preview — use Download Files with your key.");
+        showToast("Protected preview - use Download Files with your key.");
       }
     });
 
@@ -104,7 +104,7 @@
       if (blocked) {
         e.preventDefault();
         e.stopPropagation();
-        showToast("Protected preview — use Download Files with your key.");
+        showToast("Protected preview - use Download Files with your key.");
       }
     }, true);
   }
@@ -465,29 +465,128 @@
     }
   }
 
-  /* ---------------- Categorized Hi-Res Download Vault + Zero-Rebuild Auto-Unlock ---------------- */
+  /* ---------------- Smart Download Tracker + URL Magic Key + Zero-Rebuild Unlock ---------------- */
   const DL_CAT_LABELS = {
     all: "All Files",
     delivery: "Delivery Files",
     mockups: "Mockups",
     extras: "Extras",
   };
+  const TRACKER_KEY = `eazy_dl_tracker_${location.pathname}`;
+  const SAVED_DL_KEY = `eazy_dl_key_${location.pathname}`;
+
+  function loadTracker() {
+    try { return JSON.parse(localStorage.getItem(TRACKER_KEY) || "{}"); }
+    catch { return {}; }
+  }
+
+  function recordDownloadInTracker(item) {
+    if (!item?.id) return;
+    const map = loadTracker();
+    map[item.id] = { hash: item.contentHash || "", fileName: item.fileName, at: Date.now() };
+    try { localStorage.setItem(TRACKER_KEY, JSON.stringify(map)); } catch {}
+  }
+
+  function getTrackerStatus(item, tracker) {
+    const hasHistory = Object.keys(tracker).length > 0;
+    const rec = tracker[item.id] || Object.values(tracker).find((r) => r.fileName === item.fileName);
+    if (!rec) return hasHistory ? "new" : "none";
+    if (item.contentHash && rec.hash && rec.hash !== item.contentHash) return "updated";
+    return "downloaded";
+  }
+
+  function extractMagicKeyFromUrl() {
+    const rawSearch = window.location.search || "";
+    if (rawSearch.startsWith("?!")) {
+      return decodeURIComponent(rawSearch.slice(2).split("&")[0]).trim();
+    }
+    return (params.get("key") || "").trim();
+  }
+
+  async function verifyAndStoreDownloadKey(candidate, cleanUrl = false) {
+    if (!candidate || !downloadsManifest) return false;
+    try {
+      const key = await deriveAesKey(candidate, downloadsManifest.salt, downloadsManifest.iterations);
+      const checkText = new TextDecoder().decode(await decryptAesGcm(key, b64ToBytes(downloadsManifest.check)));
+      if (checkText !== "STUDIOEAZY-DOWNLOADS-V2") return false;
+      downloadAesKey = key;
+      try { localStorage.setItem(SAVED_DL_KEY, candidate); } catch {}
+      if (cleanUrl && window.history?.replaceState) {
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   async function tryAutoUnlockFromState() {
     if (downloadAesKey || !downloadsManifest) return false;
+
+    // 1. Optional URL magic key (?<KEY> via ?!KEY or ?key=KEY)
+    const urlKey = extractMagicKeyFromUrl();
+    if (urlKey && (await verifyAndStoreDownloadKey(urlKey, true))) return true;
+
+    // 2. Previously verified key remembered for this delivery
+    try {
+      const saved = localStorage.getItem(SAVED_DL_KEY);
+      if (saved && (await verifyAndStoreDownloadKey(saved, false))) return true;
+    } catch {}
+
+    // 3. Zero-rebuild remote unlock-state.json
     try {
       const res = await fetch("unlock-state.json", { cache: "no-store" });
       if (!res.ok) return false;
       const state = await res.json();
       if (!state?.unlocked || !state?.key) return false;
-      const key = await deriveAesKey(state.key, downloadsManifest.salt, downloadsManifest.iterations);
-      const checkText = new TextDecoder().decode(await decryptAesGcm(key, b64ToBytes(downloadsManifest.check)));
-      if (checkText !== "STUDIOEAZY-DOWNLOADS-V2") return false;
-      downloadAesKey = key;
-      return true;
+      return await verifyAndStoreDownloadKey(state.key, false);
     } catch {
       return false;
     }
+  }
+
+  function updateTrackerSummaryUI() {
+    const entries = downloadsManifest?.entries || [];
+    const tracker = loadTracker();
+    const hasHistory = Object.keys(tracker).length > 0;
+    const missingOrUpdated = hasHistory
+      ? entries.filter((e) => {
+          const st = getTrackerStatus(e, tracker);
+          return st === "new" || st === "updated";
+        })
+      : [];
+
+    // Banner inside Download Vault
+    const banner = $("#dl-tracker-banner");
+    const textEl = $("#dl-tracker-text");
+    const btnEl = $("#dl-select-missing-btn");
+    if (banner && textEl && btnEl) {
+      banner.hidden = !downloadAesKey || missingOrUpdated.length === 0;
+      if (missingOrUpdated.length > 0) {
+        const updatedN = missingOrUpdated.filter((e) => getTrackerStatus(e, tracker) === "updated").length;
+        const newN = missingOrUpdated.length - updatedN;
+        const parts = [];
+        if (newN > 0) parts.push(`${newN} new`);
+        if (updatedN > 0) parts.push(`${updatedN} updated`);
+        textEl.textContent = `Since your last download: ${parts.join(" and ")}.`;
+        btnEl.textContent = `Select Missing / Updated (${missingOrUpdated.length})`;
+      }
+    }
+
+    // Subtle badge on Download Files buttons when new/updated files exist
+    $$("[data-open-downloads]").forEach((btn) => {
+      let badge = btn.querySelector(".dl-btn-badge");
+      if (missingOrUpdated.length > 0) {
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "dl-btn-badge";
+          btn.appendChild(badge);
+        }
+        badge.textContent = String(missingOrUpdated.length);
+      } else if (badge) {
+        badge.remove();
+      }
+    });
   }
 
   function filteredDlEntries() {
@@ -555,6 +654,7 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+    recordDownloadInTracker(item);
   }
 
   function syncUnlockChrome() {
@@ -581,9 +681,19 @@
     }
 
     const unlocked = Boolean(downloadAesKey);
+    const tracker = loadTracker();
     container.innerHTML = entries
       .map((item) => {
         const cat = DL_CAT_LABELS[item.category || "delivery"] || "File";
+        const st = getTrackerStatus(item, tracker);
+        const badgeHtml =
+          st === "updated"
+            ? `<span class="dl-badge dl-badge-updated">Updated</span>`
+            : st === "new"
+              ? `<span class="dl-badge dl-badge-new">New</span>`
+              : st === "downloaded"
+                ? `<span class="dl-badge dl-badge-downloaded">Downloaded</span>`
+                : "";
         const thumbHtml = item.thumbKey
           ? `<canvas class="protected-canvas" data-protected="1" data-dl-thumb="${escapeHtml(item.thumbKey)}" aria-hidden="true"></canvas>`
           : `<span class="dl-thumb-badge">${escapeHtml(item.ext || "FILE")}</span>`;
@@ -593,7 +703,7 @@
         ${unlocked ? `<input type="checkbox" class="dl-row-check" data-dl-check="${escapeHtml(item.id)}" ${checked} aria-label="Select ${escapeHtml(item.label)}" />` : ""}
         <div class="dl-thumb">${thumbHtml}</div>
         <div class="dl-row-meta">
-          <div class="dl-row-name">${escapeHtml(item.label)}</div>
+          <div class="dl-row-name">${escapeHtml(item.label)}${badgeHtml}</div>
           <div class="dl-row-sub"><span class="dl-cat-tag">${escapeHtml(cat)}</span>${escapeHtml(item.fileName)} · ${escapeHtml(item.sizeLabel)}</div>
         </div>
         ${unlocked ? `<button type="button" class="btn btn-accent" data-dl-id="${escapeHtml(item.id)}">Download</button>` : `<span class="dl-locked-pill">Locked</span>`}
@@ -623,7 +733,7 @@
           try {
             await saveEncryptedEntry(item);
             btn.textContent = "Saved";
-            setTimeout(() => { btn.disabled = false; btn.textContent = origLabel; }, 1400);
+            setTimeout(() => { renderDownloadsList(); }, 650);
           } catch (err) {
             console.error("Download decrypt error:", err);
             btn.disabled = false;
@@ -637,6 +747,7 @@
     }
 
     updateBatchBar();
+    updateTrackerSummaryUI();
   }
 
   function initDownloadDialog() {
@@ -661,6 +772,17 @@
       renderDownloadsList();
     });
 
+    $("#dl-select-missing-btn").addEventListener("click", () => {
+      const tracker = loadTracker();
+      selectedDlIds.clear();
+      (downloadsManifest?.entries || []).forEach((e) => {
+        const st = getTrackerStatus(e, tracker);
+        if (st === "new" || st === "updated") selectedDlIds.add(e.id);
+      });
+      activeDlTab = "all";
+      renderDownloadsList();
+    });
+
     $("#dl-batch-btn").addEventListener("click", async () => {
       const batchBtn = $("#dl-batch-btn");
       const targets = (downloadsManifest?.entries || []).filter((e) => selectedDlIds.has(e.id));
@@ -676,7 +798,8 @@
         }
       }
       batchBtn.textContent = "All Saved";
-      setTimeout(() => updateBatchBar(), 1600);
+      selectedDlIds.clear();
+      setTimeout(() => renderDownloadsList(), 900);
     });
 
     $("#download-unlock-form").addEventListener("submit", async (e) => {
@@ -691,13 +814,10 @@
       status.textContent = "";
       btn.disabled = true;
       btn.textContent = "Verifying…";
-      try {
-        const key = await deriveAesKey(keyStr, downloadsManifest.salt, downloadsManifest.iterations);
-        const checkText = new TextDecoder().decode(await decryptAesGcm(key, b64ToBytes(downloadsManifest.check)));
-        if (checkText !== "STUDIOEAZY-DOWNLOADS-V2") throw new Error("Mismatch");
-        downloadAesKey = key;
+      const ok = await verifyAndStoreDownloadKey(keyStr, false);
+      if (ok) {
         renderDownloadsList();
-      } catch {
+      } else {
         btn.disabled = false;
         btn.textContent = "Unlock Downloads";
         status.classList.add("is-error");
@@ -714,7 +834,7 @@
     applyTheme(cfg.theme);
 
     const clientLabel = cfg.clientHandle || cfg.clientName || cfg.clientSlug;
-    document.title = `${cfg.book.title} — Cover Presentation | ${cfg.studioName}`;
+    document.title = `${cfg.book.title} - Cover Presentation | ${cfg.studioName}`;
     $("#header-studio").textContent = cfg.studioName;
     $("#header-client").textContent = clientLabel;
     $("#loader-studio").textContent = cfg.studioName;
@@ -722,8 +842,8 @@
     $("#hero-client").textContent = clientLabel;
     $("#footer-studio").textContent = cfg.studioName;
     $("#footer-client").textContent = clientLabel;
-    $("#footer-title").textContent = `${cfg.book.title} — ${cfg.book.author}`;
-    $("#hero-sr-title").textContent = `${cfg.book.title} — ${cfg.book.author}`;
+    $("#footer-title").textContent = `${cfg.book.title} - ${cfg.book.author}`;
+    $("#hero-sr-title").textContent = `${cfg.book.title} - ${cfg.book.author}`;
 
     configureApprovalMode(cfg.approvalMode || "fiverr");
 
@@ -1021,7 +1141,7 @@
     const pbSpine = calcSpineInches(config.editions.find((e) => !e.overhang), Number(pages));
 
     return [
-      isFiverr ? `PROOF FEEDBACK — ${config.book.title}` : `COVER PROOF APPROVAL — ${config.book.title}`,
+      isFiverr ? `PROOF FEEDBACK - ${config.book.title}` : `COVER PROOF APPROVAL - ${config.book.title}`,
       `Author: ${config.book.author}`,
       `Reviewer: ${reviewer}`,
       `Date: ${new Date().toLocaleDateString("en-US")}`,
@@ -1065,10 +1185,10 @@
         await navigator.clipboard.writeText(buildApprovalSummary());
         $("#copy-status").textContent =
           (config?.approvalMode || "fiverr") !== "direct"
-            ? "Feedback copied — paste straight into our Fiverr chat."
+            ? "Feedback copied - paste straight into our Fiverr chat."
             : "Approval summary copied to clipboard.";
       } catch {
-        $("#copy-status").textContent = "Copy unavailable — please select text manually.";
+        $("#copy-status").textContent = "Copy unavailable - please select text manually.";
       }
     });
   }
@@ -1088,7 +1208,8 @@
       previewSeedBytes = b64ToBytes(previewManifest.seed);
     }
     if (dRes && dRes.ok) downloadsManifest = await dRes.json();
-    tryAutoUnlockFromState();
+    await tryAutoUnlockFromState();
+    updateTrackerSummaryUI();
 
     const cfg = await cfgRes.json();
     const { heroLayers } = populateContent(cfg);

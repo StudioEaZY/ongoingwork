@@ -1,5 +1,5 @@
 /* ============================================================================
-   StudioEaZY 🤝 Client — Protected Interactive Cover Presentation
+   StudioEaZY 🤝 Client - Protected Interactive Cover Presentation
    Reverent editorial palette anchored in deep forest green & antique ivory.
    ============================================================================ */
 
@@ -462,6 +462,55 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
   font-size: 0.85rem;
 }
 .dl-unlocked-banner strong { color: var(--accent-gold); }
+
+.dl-tracker-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  border: 1px solid rgba(212, 150, 58, 0.42);
+  background: rgba(22, 42, 30, 0.8);
+  padding: 0.68rem 0.95rem;
+  font-size: 0.82rem;
+  color: var(--ink-light);
+}
+
+.dl-badge {
+  display: inline-block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.14rem 0.42rem;
+  margin-left: 0.45rem;
+  vertical-align: middle;
+  border: 1px solid transparent;
+}
+.dl-badge-new,
+.dl-badge-updated {
+  color: var(--bg-deep);
+  background: var(--accent-gold);
+}
+.dl-badge-downloaded {
+  color: var(--ink-muted);
+  border-color: var(--border-strong);
+  background: transparent;
+}
+
+.dl-btn-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 5px;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  color: var(--bg-deep);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1;
+}
 
 .dl-tabs {
   display: flex;

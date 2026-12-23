@@ -5,9 +5,9 @@
   "approvalMode": "fiverr",
   "studioName": "StudioEaZY",
   "studioEmail": "hello@studioeazy.com",
-  "createdAt": "2026-12-22T21:39:00.000Z",
-  "expiresAt": "2027-01-21T21:39:00.000Z",
-  "previewDays": 30,
+  "createdAt": "2026-12-23T19:00:00.000Z",
+  "expiresAt": "2027-06-21T19:00:00.000Z",
+  "previewDays": 180,
   "book": {
     "title": "To Know You by Name",
     "titleLines": ["To Know You by Name"],
@@ -128,7 +128,7 @@
   "layers": [
     {
       "id": "bg",
-      "name": "Main BG — Lake & Sunrise",
+      "name": "Main BG: Lake & Sunrise",
       "role": "Distant horizon, calm water reflection, golden sky",
       "src": "assets/layers/01-main-bg.webp",
       "z": -3,
