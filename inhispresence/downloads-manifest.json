@@ -3,36 +3,36 @@
   "algorithm": "AES-256-GCM",
   "kdf": "PBKDF2-SHA256",
   "iterations": 120000,
-  "salt": "+1mAGSEQjLd02/c2UqhRkg==",
-  "check": "Xw8aDlTPTDi2D2GWGLmbjKhEUFXACgyUTyJX7r7inS6v+T1Ru2pzecE4k0g1sdmqZAEk",
+  "salt": "35gW2F7yiwIgvusZHZc32Q==",
+  "check": "Q6885D5uzk+vGonKt+49O8eaVP5uLqhdo87I9/a3n8pOOMqshS2H1Cioem8uCoUEL2Z+",
   "count": 3,
   "entries": [
     {
-      "id": "70c3318b474097d41b",
+      "id": "4237a2037c7f4fa082",
       "fileName": "author-portrait.jpg",
       "label": "Author Portrait",
       "sizeLabel": "196 KB",
       "bytes": 200324,
       "mime": "image/jpeg",
-      "file": "downloads-vault/70c3318b474097d41b.enc"
+      "file": "downloads-vault/4237a2037c7f4fa082.enc"
     },
     {
-      "id": "b450855ce587d798ba",
+      "id": "e30ff64d49c3bbde14",
       "fileName": "back-cover.jpg",
       "label": "Back Cover",
       "sizeLabel": "885 KB",
       "bytes": 906364,
       "mime": "image/jpeg",
-      "file": "downloads-vault/b450855ce587d798ba.enc"
+      "file": "downloads-vault/e30ff64d49c3bbde14.enc"
     },
     {
-      "id": "19cdac70c6262f8e02",
+      "id": "ebcb9a6ca94f77dd75",
       "fileName": "front-cover.jpg",
       "label": "Front Cover",
       "sizeLabel": "402 KB",
       "bytes": 412076,
       "mime": "image/jpeg",
-      "file": "downloads-vault/19cdac70c6262f8e02.enc"
+      "file": "downloads-vault/ebcb9a6ca94f77dd75.enc"
     }
   ]
 }

@@ -10,14 +10,24 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=my00n8mc" />
+  <link rel="stylesheet" href="styles.css?v=my06hr81" />
 </head>
 <body>
   <div id="protect-toast" class="protect-toast" role="status" aria-live="polite"></div>
 
   <div id="stage-loader" aria-hidden="true">
     <div class="loader-inner">
-      <div class="loader-mark">StudioEaZY</div>
+      <div class="loader-mark cobrand-inline">
+        <span id="loader-studio">StudioEaZY</span>
+        <svg class="handshake-icon handshake-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m11 17 2 2a1 1 0 1 0 3-3" />
+          <path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4" />
+          <path d="m21 3 1 11h-2" />
+          <path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3" />
+          <path d="M3 4h8" />
+        </svg>
+        <span class="cb-client" id="loader-client">inhispresence</span>
+      </div>
       <div class="loader-line"><span></span></div>
     </div>
   </div>
@@ -36,9 +46,9 @@
       <span class="corner-client" id="header-client">inhispresence</span>
     </a>
     <div class="corner-actions">
-      <a href="#layers-showcase" class="btn btn-ghost">Layers</a>
-      <a href="#mockups-gallery" class="btn btn-ghost">Mockups</a>
-      <button type="button" class="btn btn-ghost" data-open-downloads>Download Files</button>
+      <a href="#layers-showcase" class="btn btn-ghost nav-jump">Layers</a>
+      <a href="#mockups-gallery" class="btn btn-ghost nav-jump">Mockups</a>
+      <button type="button" class="btn btn-ghost btn-dl-mobile" data-open-downloads aria-label="Download Files"><span class="dl-label-full">Download Files</span><span class="dl-label-short">Files</span></button>
       <button type="button" class="btn btn-accent" data-open-approval id="header-approval-btn">Share Feedback</button>
     </div>
   </header>
@@ -482,6 +492,6 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=my00n8mc" defer></script>
+  <script src="app.js?v=my06hr81" defer></script>
 </body>
 </html>

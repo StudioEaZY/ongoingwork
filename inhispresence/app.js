@@ -29,7 +29,10 @@
   let currentPages = 546;
   let rotX = -6;
   let rotY = 28;
-  let autoSpin = !reducedMotion;
+  let autoSpinEnabled = !reducedMotion;
+  let spinPausedUntil = 0;
+  let isDraggingBook = false;
+  const SPIN_RESUME_DELAY_MS = 4500;
   let lastFrameTime = performance.now();
   let explodePct = 75;
   let layerPreset = "exploded";
@@ -174,7 +177,7 @@
     ctx.fillStyle = "rgba(242, 234, 215, 0.075)";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const label = "STUDIOEAZY · PREVIEW";
+    const label = "StudioEaZY · Preview";
     const stepX = fontSize * 14, stepY = fontSize * 5.2, span = Math.max(w, h) * 1.4;
     for (let y = -span; y <= span; y += stepY) {
       for (let x = -span; x <= span; x += stepX) {
@@ -566,6 +569,8 @@
     document.title = `${cfg.book.title} — Cover Presentation | ${cfg.studioName}`;
     $("#header-studio").textContent = cfg.studioName;
     $("#header-client").textContent = clientLabel;
+    $("#loader-studio").textContent = cfg.studioName;
+    $("#loader-client").textContent = clientLabel;
     $("#hero-client").textContent = clientLabel;
     $("#footer-studio").textContent = cfg.studioName;
     $("#footer-client").textContent = clientLabel;
@@ -680,14 +685,33 @@
     $("#callout-detail").textContent = pin.detail;
   }
 
-  /* ---------------- 3D Book Studio (with Gentle Auto-Spin) ---------------- */
-  function setAutoSpin(enabled) {
-    autoSpin = Boolean(enabled) && activePreset !== "flat" && !reducedMotion;
+  /* ---------------- 3D Book Studio (Continuous Auto-Spin + 4.5s Pause on Interact) ---------------- */
+  function isActivelySpinning(now = performance.now()) {
+    return autoSpinEnabled && !isDraggingBook && activePreset !== "flat" && !reducedMotion && now >= spinPausedUntil;
+  }
+
+  function updateSpinHint(now = performance.now()) {
+    const hint = $("#viewport-hint");
+    if (!hint || activePreset === "flat") return;
+    if (!autoSpinEnabled) hint.textContent = "Drag to orbit";
+    else if (now < spinPausedUntil || isDraggingBook) hint.textContent = "Paused · resuming shortly";
+    else hint.textContent = "Auto-spinning · Drag to orbit";
+  }
+
+  function pauseSpinTemporarily() {
+    if (!autoSpinEnabled) return;
+    spinPausedUntil = performance.now() + SPIN_RESUME_DELAY_MS;
+    $("#book-3d")?.classList.remove("is-spinning");
+    updateSpinHint();
+  }
+
+  function setAutoSpinPreference(enabled) {
+    autoSpinEnabled = Boolean(enabled) && !reducedMotion;
     const toggle = $("#autospin-toggle");
     if (toggle) toggle.checked = Boolean(enabled);
-    $("#book-3d")?.classList.toggle("is-spinning", autoSpin);
-    const hint = $("#viewport-hint");
-    if (hint && activePreset !== "flat") hint.textContent = autoSpin ? "Auto-spinning · Drag to orbit" : "Drag to orbit";
+    if (autoSpinEnabled) spinPausedUntil = 0;
+    $("#book-3d")?.classList.toggle("is-spinning", isActivelySpinning());
+    updateSpinHint();
   }
 
   function applyBookTransform() {
@@ -710,7 +734,6 @@
     $$(".pill-btn[data-preset]").forEach((b) => b.classList.toggle("is-active", b.dataset.preset === name));
     const viewport = $("#book-viewport");
     if (name === "flat") {
-      setAutoSpin(false);
       $("#book-stage").hidden = true;
       $("#wraparound-stage").hidden = false;
       viewport.classList.add("is-flat");
@@ -720,7 +743,7 @@
     $("#book-stage").hidden = false;
     $("#wraparound-stage").hidden = true;
     viewport.classList.remove("is-flat");
-    setAutoSpin(false);
+    pauseSpinTemporarily();
     const p = PRESETS[name] || PRESETS.showcase;
     rotX = p.x;
     rotY = p.y;
@@ -730,12 +753,12 @@
   function initBookInteraction() {
     const viewport = $("#book-viewport");
     const book = $("#book-3d");
-    let dragging = false, startX = 0, startY = 0, startRotX = rotX, startRotY = rotY;
+    let startX = 0, startY = 0, startRotX = rotX, startRotY = rotY;
 
     viewport.addEventListener("pointerdown", (e) => {
       if (activePreset === "flat") return;
-      dragging = true;
-      setAutoSpin(false);
+      isDraggingBook = true;
+      pauseSpinTemporarily();
       startX = e.clientX; startY = e.clientY; startRotX = rotX; startRotY = rotY;
       viewport.classList.add("is-dragging");
       book.classList.add("is-dragging");
@@ -743,15 +766,16 @@
     });
 
     viewport.addEventListener("pointermove", (e) => {
-      if (!dragging) return;
+      if (!isDraggingBook) return;
       rotY = startRotY + (e.clientX - startX) * 0.45;
       rotX = Math.max(-42, Math.min(42, startRotX - (e.clientY - startY) * 0.35));
       applyBookTransform();
     });
 
     const endDrag = () => {
-      if (!dragging) return;
-      dragging = false;
+      if (!isDraggingBook) return;
+      isDraggingBook = false;
+      pauseSpinTemporarily();
       viewport.classList.remove("is-dragging");
       book.classList.remove("is-dragging");
     };
@@ -759,12 +783,12 @@
     viewport.addEventListener("pointercancel", endDrag);
 
     book.addEventListener("keydown", (e) => {
-      setAutoSpin(false);
       if (e.key === "ArrowLeft") rotY -= 12;
       else if (e.key === "ArrowRight") rotY += 12;
       else if (e.key === "ArrowUp") rotX = Math.min(42, rotX + 8);
       else if (e.key === "ArrowDown") rotX = Math.max(-42, rotX - 8);
       else return;
+      pauseSpinTemporarily();
       e.preventDefault();
       applyBookTransform();
     });
@@ -772,7 +796,7 @@
     $$(".seg-btn[data-edition]").forEach((btn) => btn.addEventListener("click", () => setEdition(btn.dataset.edition)));
     $$(".pill-btn[data-preset]").forEach((btn) => btn.addEventListener("click", () => setPreset(btn.dataset.preset)));
     $("#guides-toggle").addEventListener("change", (e) => viewport.classList.toggle("guides-on", e.target.checked));
-    $("#autospin-toggle").addEventListener("change", (e) => setAutoSpin(e.target.checked));
+    $("#autospin-toggle").addEventListener("change", (e) => setAutoSpinPreference(e.target.checked));
 
     const numInput = $("#page-count-input"), rangeInput = $("#page-count-range");
     const applyPages = (val) => {
@@ -786,7 +810,7 @@
     rangeInput.addEventListener("input", () => applyPages(rangeInput.value));
     $("#page-count-reset").addEventListener("click", () => applyPages(config?.book?.pageCount || 546));
 
-    setAutoSpin(!reducedMotion);
+    setAutoSpinPreference(!reducedMotion);
   }
 
   /* ---------------- Animation Loop (Hero Parallax + Gentle 3D Auto-Spin) ---------------- */
@@ -824,10 +848,13 @@
         });
       }
 
-      if (autoSpin && activePreset !== "flat") {
+      const spinningNow = isActivelySpinning(now);
+      $("#book-3d")?.classList.toggle("is-spinning", spinningNow);
+      if (spinningNow) {
         rotY = (rotY + dt * 11) % 360;
         applyBookTransform();
       }
+      updateSpinHint(now);
       requestAnimationFrame(tick);
     }
   }
