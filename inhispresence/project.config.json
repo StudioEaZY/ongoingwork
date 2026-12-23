@@ -1,6 +1,8 @@
 {
   "clientSlug": "inhispresence",
   "clientName": "In His Presence",
+  "clientHandle": "inhispresence",
+  "approvalMode": "fiverr",
   "studioName": "StudioEaZY",
   "studioEmail": "hello@studioeazy.com",
   "createdAt": "2026-12-22T21:39:00.000Z",
@@ -72,6 +74,57 @@
     "lifestyleTable": "assets/media/lifestyle-morning-table.webp",
     "lifestylePages": "assets/media/lifestyle-open-pages.webp"
   },
+  "mockups": [
+    {
+      "id": "m01",
+      "title": "Morning Oak Table",
+      "caption": "Matte 6 × 9 hardcover resting beside morning ceramic and olive branch.",
+      "src": "assets/mockups/mockup-01-morning-table.webp",
+      "span": "wide"
+    },
+    {
+      "id": "m02",
+      "title": "Boutique Bookstore Shelf",
+      "caption": "Displayed upright against deep forest plaster and warm walnut joinery.",
+      "src": "assets/mockups/mockup-02-bookstore-shelf.webp",
+      "span": "std"
+    },
+    {
+      "id": "m03",
+      "title": "Sunlit Reading Nook",
+      "caption": "Soft botanical shadows across oak beside linen seating.",
+      "src": "assets/mockups/mockup-03-reading-nook.webp",
+      "span": "std"
+    },
+    {
+      "id": "m04",
+      "title": "Floating Wraparound Spread",
+      "caption": "Updated back cover, forest-green spine, and front cover in continuous harmony.",
+      "src": "assets/mockups/mockup-04-wraparound-float.webp",
+      "span": "wide"
+    },
+    {
+      "id": "m05",
+      "title": "Editorial Cover Mosaic",
+      "caption": "Alternating front and updated back cover flats over weathered limestone.",
+      "src": "assets/mockups/mockup-05-tilted-grid.webp",
+      "span": "std"
+    },
+    {
+      "id": "m06",
+      "title": "546-Page Cream Interior Pairing",
+      "caption": "Uncoated cream paper block paired cleanly beside the matte cover.",
+      "src": "assets/mockups/mockup-06-open-pages.webp",
+      "span": "std"
+    },
+    {
+      "id": "m07",
+      "title": "Amazon KDP Launch Banner",
+      "caption": "Promotional widescreen lockup highlighting front, spine, and full wraparound.",
+      "src": "assets/mockups/mockup-07-launch-banner.webp",
+      "span": "full"
+    }
+  ],
   "layers": [
     {
       "id": "bg",

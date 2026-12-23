@@ -1,65 +1,105 @@
 {
   "version": 2,
-  "seed": "uMODy6GziXwNUCpb59xLRALQn4cBzGJt6/IonsZQHXI=",
-  "count": 12,
+  "seed": "TU/RRy4MGjA42hV22hIEg2Id/jsTyF3nheVo667DrBs=",
+  "count": 20,
   "entries": {
     "assets/layers/01-main-bg.webp": {
-      "file": "preview-vault/27ae3ab92c89f0d8e9.bin",
+      "file": "preview-vault/865df897c3062cf588.bin",
       "mime": "image/webp",
       "bytes": 135584
     },
     "assets/layers/02-foliage-mid.webp": {
-      "file": "preview-vault/29f50591dac6734ea1.bin",
+      "file": "preview-vault/ec812d91d91705ccd8.bin",
       "mime": "image/webp",
       "bytes": 353230
     },
     "assets/layers/03-archway.webp": {
-      "file": "preview-vault/828d4d3ed3d53afe03.bin",
+      "file": "preview-vault/17118faecf01213723.bin",
       "mime": "image/webp",
       "bytes": 134702
     },
     "assets/layers/04-foliage-near.webp": {
-      "file": "preview-vault/8017b5a15fa8df9bb1.bin",
+      "file": "preview-vault/6fec7a956fa1510a88.bin",
       "mime": "image/webp",
       "bytes": 656998
     },
     "assets/layers/05-atmosphere.webp": {
-      "file": "preview-vault/30a9f186a7224da082.bin",
+      "file": "preview-vault/54fa72b2cb1ac1a9b4.bin",
       "mime": "image/webp",
       "bytes": 133142
     },
     "assets/layers/06-typography.webp": {
-      "file": "preview-vault/60a6672a9123879c6e.bin",
+      "file": "preview-vault/b605919e4460bc1e02.bin",
       "mime": "image/webp",
       "bytes": 104388
     },
     "assets/media/hero-water-sunlight.webp": {
-      "file": "preview-vault/d887342bf8bf2bd9fc.bin",
+      "file": "preview-vault/3f21c877cb5dc4f4c5.bin",
       "mime": "image/webp",
       "bytes": 96552
     },
     "assets/media/lifestyle-morning-table.webp": {
-      "file": "preview-vault/49173800b1746e4308.bin",
+      "file": "preview-vault/2fca1bc76291592cb7.bin",
       "mime": "image/webp",
       "bytes": 91062
     },
     "assets/media/lifestyle-open-pages.webp": {
-      "file": "preview-vault/f6c6d1ae2fcaf38b2d.bin",
+      "file": "preview-vault/bc7e72022272c8d847.bin",
       "mime": "image/webp",
       "bytes": 112122
     },
+    "assets/media/scene-bookstore-shelf.webp": {
+      "file": "preview-vault/a56be7bef3d10bf5d7.bin",
+      "mime": "image/webp",
+      "bytes": 50998
+    },
+    "assets/mockups/mockup-01-morning-table.webp": {
+      "file": "preview-vault/c3aac8a4fb98a66aad.bin",
+      "mime": "image/webp",
+      "bytes": 106664
+    },
+    "assets/mockups/mockup-02-bookstore-shelf.webp": {
+      "file": "preview-vault/9eaa45caa3153d4892.bin",
+      "mime": "image/webp",
+      "bytes": 77702
+    },
+    "assets/mockups/mockup-03-reading-nook.webp": {
+      "file": "preview-vault/4e1367de96b5cb2797.bin",
+      "mime": "image/webp",
+      "bytes": 54968
+    },
+    "assets/mockups/mockup-04-wraparound-float.webp": {
+      "file": "preview-vault/d7a590a3de35894f65.bin",
+      "mime": "image/webp",
+      "bytes": 66824
+    },
+    "assets/mockups/mockup-05-tilted-grid.webp": {
+      "file": "preview-vault/5ac7c9aa0cfaa56950.bin",
+      "mime": "image/webp",
+      "bytes": 175702
+    },
+    "assets/mockups/mockup-06-open-pages.webp": {
+      "file": "preview-vault/c27601a44b530196b3.bin",
+      "mime": "image/webp",
+      "bytes": 113550
+    },
+    "assets/mockups/mockup-07-launch-banner.webp": {
+      "file": "preview-vault/0af0a1583009f84920.bin",
+      "mime": "image/webp",
+      "bytes": 70196
+    },
     "assets/source/author-portrait.webp": {
-      "file": "preview-vault/b314a094869ffcb90a.bin",
+      "file": "preview-vault/24fbc4b90bd49b5516.bin",
       "mime": "image/webp",
       "bytes": 137462
     },
     "assets/source/back-cover.webp": {
-      "file": "preview-vault/6ee9ac51adc588586b.bin",
+      "file": "preview-vault/451e2fd65f20f5f8bf.bin",
       "mime": "image/webp",
-      "bytes": 767730
+      "bytes": 769248
     },
     "assets/source/front-cover.webp": {
-      "file": "preview-vault/4ce769c84c50f5d551.bin",
+      "file": "preview-vault/8f1fc83fdc898d03f8.bin",
       "mime": "image/webp",
       "bytes": 227010
     }
