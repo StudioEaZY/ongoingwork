@@ -25,6 +25,11 @@
   const selectedDlIds = new Set();
   const rawBufferCache = new Map();
   const pendingFetchCache = new Map();
+  const decryptedFileCache = new Map();
+  const inflightFileDownloads = new Map();
+  const downloadProgressListeners = new Map();
+  const activeRowDownloadIds = new Set();
+  let prefetchStarted = false;
 
   let activeEdition = null;
   let activePreset = "showcase";
@@ -664,19 +669,239 @@
     });
   }
 
-  async function saveEncryptedEntry(item) {
-    const res = await fetch(item.file, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const plain = await decryptAesGcm(downloadAesKey, await res.arrayBuffer());
-    const url = URL.createObjectURL(new Blob([plain], { type: item.mime }));
+  /* ---------------- Fast Cached Download Engine & Pure-JS Store-Mode ZIP ---------------- */
+  const DL_ZIP_FOLDERS = {
+    delivery: "Delivery-Files",
+    mockups: "Mockups",
+    extras: "Extras",
+  };
+
+  let crc32Table = null;
+  function getCrc32Table() {
+    if (crc32Table) return crc32Table;
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    crc32Table = t;
+    return t;
+  }
+
+  function crc32(bytes) {
+    const t = getCrc32Table();
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) crc = t[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function dosDateTime(date = new Date()) {
+    const year = Math.max(1980, date.getFullYear());
+    const dosDate = ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+    const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
+    return { dosDate, dosTime };
+  }
+
+  function buildStoreZipBlob(files) {
+    const enc = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    const { dosDate, dosTime } = dosDateTime();
+    let offset = 0;
+
+    for (const entry of files) {
+      const nameBytes = enc.encode(entry.path.replace(/\\/g, "/"));
+      const data = entry.bytes instanceof Uint8Array ? entry.bytes : new Uint8Array(entry.bytes);
+      const crc = crc32(data);
+      const size = data.length;
+
+      const localHeader = new Uint8Array(30 + nameBytes.length);
+      const ldv = new DataView(localHeader.buffer);
+      ldv.setUint32(0, 0x04034B50, true);
+      ldv.setUint16(4, 20, true);
+      ldv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+      ldv.setUint16(8, 0, true); // Store (no compression)
+      ldv.setUint16(10, dosTime, true);
+      ldv.setUint16(12, dosDate, true);
+      ldv.setUint32(14, crc, true);
+      ldv.setUint32(18, size, true);
+      ldv.setUint32(22, size, true);
+      ldv.setUint16(26, nameBytes.length, true);
+      ldv.setUint16(28, 0, true);
+      localHeader.set(nameBytes, 30);
+
+      localParts.push(localHeader, data);
+
+      const centralHeader = new Uint8Array(46 + nameBytes.length);
+      const cdv = new DataView(centralHeader.buffer);
+      cdv.setUint32(0, 0x02014B50, true);
+      cdv.setUint16(4, 20, true);
+      cdv.setUint16(6, 20, true);
+      cdv.setUint16(8, 0x0800, true);
+      cdv.setUint16(10, 0, true);
+      cdv.setUint16(12, dosTime, true);
+      cdv.setUint16(14, dosDate, true);
+      cdv.setUint32(16, crc, true);
+      cdv.setUint32(20, size, true);
+      cdv.setUint32(24, size, true);
+      cdv.setUint16(28, nameBytes.length, true);
+      cdv.setUint16(30, 0, true);
+      cdv.setUint16(32, 0, true);
+      cdv.setUint16(34, 0, true);
+      cdv.setUint16(36, 0, true);
+      cdv.setUint32(38, 0, true);
+      cdv.setUint32(42, offset, true);
+      centralHeader.set(nameBytes, 46);
+
+      centralParts.push(centralHeader);
+      offset += localHeader.length + size;
+    }
+
+    const centralSize = centralParts.reduce((sum, p) => sum + p.length, 0);
+    const eocd = new Uint8Array(22);
+    const edv = new DataView(eocd.buffer);
+    edv.setUint32(0, 0x06054B50, true);
+    edv.setUint16(4, 0, true);
+    edv.setUint16(6, 0, true);
+    edv.setUint16(8, files.length, true);
+    edv.setUint16(10, files.length, true);
+    edv.setUint32(12, centralSize, true);
+    edv.setUint32(16, offset, true);
+    edv.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
+  }
+
+  function formatMbShort(bytes) {
+    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
+  function notifyProgress(itemId, loaded, total) {
+    const listeners = downloadProgressListeners.get(itemId);
+    if (!listeners) return;
+    listeners.forEach((fn) => { try { fn(loaded, total); } catch {} });
+  }
+
+  async function fetchAndDecryptEntry(item, onProgress = null) {
+    if (!item || !downloadAesKey) throw new Error("Downloads are locked.");
+    if (decryptedFileCache.has(item.id)) {
+      const cached = decryptedFileCache.get(item.id);
+      if (onProgress) onProgress(cached.length, cached.length);
+      return cached;
+    }
+
+    let listeners = downloadProgressListeners.get(item.id);
+    if (!listeners) {
+      listeners = new Set();
+      downloadProgressListeners.set(item.id, listeners);
+    }
+    if (onProgress) listeners.add(onProgress);
+
+    try {
+      let promise = inflightFileDownloads.get(item.id);
+      if (!promise) {
+        promise = (async () => {
+          // Default HTTP caching is safe because downloads-vault/*.enc filenames are content-hashed.
+          const res = await fetch(item.file);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const totalHeader = Number(res.headers.get("content-length") || 0);
+          const expectedTotal = totalHeader > 0 ? totalHeader : (Number(item.bytes) || 0);
+
+          let encBytes;
+          if (res.body && typeof res.body.getReader === "function") {
+            const reader = res.body.getReader();
+            const chunks = [];
+            let loaded = 0;
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value && value.length) {
+                chunks.push(value);
+                loaded += value.length;
+                notifyProgress(item.id, loaded, Math.max(expectedTotal, loaded));
+              }
+            }
+            encBytes = new Uint8Array(loaded);
+            let pos = 0;
+            for (const c of chunks) {
+              encBytes.set(c, pos);
+              pos += c.length;
+            }
+          } else {
+            encBytes = new Uint8Array(await res.arrayBuffer());
+            notifyProgress(item.id, encBytes.length, Math.max(expectedTotal, encBytes.length));
+          }
+
+          const plainBuf = await decryptAesGcm(downloadAesKey, encBytes);
+          const plainBytes = new Uint8Array(plainBuf);
+          decryptedFileCache.set(item.id, plainBytes);
+          notifyProgress(item.id, plainBytes.length, plainBytes.length);
+          return plainBytes;
+        })();
+        inflightFileDownloads.set(item.id, promise);
+        promise.finally(() => inflightFileDownloads.delete(item.id));
+      }
+      return await promise;
+    } finally {
+      if (onProgress && listeners) {
+        listeners.delete(onProgress);
+        if (listeners.size === 0) downloadProgressListeners.delete(item.id);
+      }
+    }
+  }
+
+  function triggerBlobDownload(blob, fileName) {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = item.fileName;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  async function saveEncryptedEntry(item, onProgress = null) {
+    const plainBytes = await fetchAndDecryptEntry(item, onProgress);
+    triggerBlobDownload(new Blob([plainBytes], { type: item.mime }), item.fileName);
     recordDownloadInTracker(item);
+  }
+
+  function safeZipName() {
+    const raw = (config?.book?.title || config?.clientHandle || config?.clientSlug || "StudioEaZY-Files").trim();
+    const clean = raw.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "");
+    return `${clean || "StudioEaZY"}-Delivery.zip`;
+  }
+
+  function warmDeliveryDownloads() {
+    if (prefetchStarted || !downloadAesKey || !downloadsManifest) return;
+    prefetchStarted = true;
+    const targets = (downloadsManifest.entries || []).filter((e) => (e.category || "delivery") === "delivery");
+    if (!targets.length) return;
+    let cursor = 0;
+    const workers = Math.min(2, targets.length);
+    const runWorker = async () => {
+      while (cursor < targets.length) {
+        const item = targets[cursor++];
+        if (decryptedFileCache.has(item.id) || inflightFileDownloads.has(item.id)) continue;
+        try { await fetchAndDecryptEntry(item); } catch {}
+      }
+    };
+    for (let i = 0; i < workers; i++) runWorker();
+  }
+
+  function updateRowBadgeInPlace(item) {
+    const row = document.querySelector(`.dl-row[data-row-item="${item.id}"]`);
+    if (!row) return;
+    const nameEl = row.querySelector(".dl-row-name");
+    if (!nameEl) return;
+    nameEl.querySelector(".dl-badge")?.remove();
+    const badge = document.createElement("span");
+    badge.className = "dl-badge dl-badge-downloaded";
+    badge.textContent = "Downloaded";
+    nameEl.appendChild(badge);
   }
 
   function syncUnlockChrome() {
@@ -720,15 +945,16 @@
           ? `<canvas class="protected-canvas" data-protected="1" data-dl-thumb="${escapeHtml(item.thumbKey)}" aria-hidden="true"></canvas>`
           : `<span class="dl-thumb-badge">${escapeHtml(item.ext || "FILE")}</span>`;
         const checked = selectedDlIds.has(item.id) ? "checked" : "";
+        const isActive = activeRowDownloadIds.has(item.id);
         return `
-      <div class="dl-row ${unlocked ? "" : "is-locked-row"}">
+      <div class="dl-row ${unlocked ? "" : "is-locked-row"}" data-row-item="${escapeHtml(item.id)}">
         ${unlocked ? `<input type="checkbox" class="dl-row-check" data-dl-check="${escapeHtml(item.id)}" ${checked} aria-label="Select ${escapeHtml(item.label)}" />` : ""}
         <div class="dl-thumb">${thumbHtml}</div>
         <div class="dl-row-meta">
           <div class="dl-row-name">${escapeHtml(item.label)}${badgeHtml}</div>
           <div class="dl-row-sub"><span class="dl-cat-tag">${escapeHtml(cat)}</span>${escapeHtml(item.fileName)} · ${escapeHtml(item.sizeLabel)}</div>
         </div>
-        ${unlocked ? `<button type="button" class="btn btn-accent" data-dl-id="${escapeHtml(item.id)}">Download</button>` : `<span class="dl-locked-pill">Locked</span>`}
+        ${unlocked ? `<button type="button" class="btn btn-accent" data-dl-id="${escapeHtml(item.id)}" ${isActive ? "disabled" : ""}>${isActive ? "Downloading..." : "Download"}</button>` : `<span class="dl-locked-pill">Locked</span>`}
       </div>`;
       })
       .join("");
@@ -746,23 +972,61 @@
       });
 
       $$("[data-dl-id]").forEach((btn) => {
+        const item = (downloadsManifest?.entries || []).find((e) => e.id === btn.dataset.dlId);
+        if (!item) return;
+
+        // Pre-warm on hover / keyboard focus so clicking Download feels instant
+        const prewarm = () => {
+          if (!decryptedFileCache.has(item.id) && !inflightFileDownloads.has(item.id)) {
+            fetchAndDecryptEntry(item).catch(() => {});
+          }
+        };
+        btn.addEventListener("pointerenter", prewarm, { once: true });
+        btn.addEventListener("focus", prewarm, { once: true });
+
         btn.addEventListener("click", async () => {
-          const item = (downloadsManifest?.entries || []).find((e) => e.id === btn.dataset.dlId);
-          if (!item) return;
-          const origLabel = btn.textContent;
+          if (activeRowDownloadIds.has(item.id)) return;
+          activeRowDownloadIds.add(item.id);
+          const alreadyCached = decryptedFileCache.has(item.id);
           btn.disabled = true;
-          btn.textContent = "Decrypting…";
+          btn.textContent = alreadyCached ? "Saving..." : "Starting...";
+          const dlg = $("#download-dialog");
           try {
-            await saveEncryptedEntry(item);
-            btn.textContent = "Saved";
-            setTimeout(() => { renderDownloadsList(); }, 650);
+            await saveEncryptedEntry(item, (loaded, total) => {
+              const liveBtn = document.querySelector(`[data-dl-id="${item.id}"]`);
+              if (!liveBtn) return;
+              if (total > 0) {
+                const pct = Math.min(99, Math.max(1, Math.round((loaded / total) * 100)));
+                liveBtn.textContent = `Downloading ${pct}%`;
+              } else {
+                liveBtn.textContent = "Downloading...";
+              }
+            });
+            updateRowBadgeInPlace(item);
+            updateTrackerSummaryUI();
+            if (!dlg?.open) showToast(`Saved ${item.fileName}`);
+            const liveBtn = document.querySelector(`[data-dl-id="${item.id}"]`);
+            if (liveBtn) liveBtn.textContent = "Saved";
+            setTimeout(() => {
+              activeRowDownloadIds.delete(item.id);
+              const b = document.querySelector(`[data-dl-id="${item.id}"]`);
+              if (b) {
+                b.disabled = false;
+                b.textContent = "Download";
+              }
+            }, 1100);
           } catch (err) {
             console.error("Download decrypt error:", err);
-            btn.disabled = false;
-            btn.textContent = "Retry";
+            activeRowDownloadIds.delete(item.id);
+            const liveBtn = document.querySelector(`[data-dl-id="${item.id}"]`);
+            if (liveBtn) {
+              liveBtn.disabled = false;
+              liveBtn.textContent = "Retry";
+            }
             const status = $("#dl-status");
             status.classList.add("is-error");
-            status.textContent = "Could not decrypt file. Please re-enter your key.";
+            status.textContent = "Could not download file. Please check your key or try again.";
+            if (!dlg?.open) showToast(`Failed: ${item.fileName}`);
           }
         });
       });
@@ -782,6 +1046,7 @@
         await tryAutoUnlockFromState();
         renderDownloadsList();
         dlg.showModal();
+        if (downloadAesKey) warmDeliveryDownloads();
       })
     );
     $("#close-downloads").addEventListener("click", () => dlg.close());
@@ -809,19 +1074,119 @@
       const batchBtn = $("#dl-batch-btn");
       const targets = (downloadsManifest?.entries || []).filter((e) => selectedDlIds.has(e.id));
       if (!targets.length || !downloadAesKey) return;
+
       batchBtn.disabled = true;
-      for (let i = 0; i < targets.length; i++) {
-        batchBtn.textContent = `Decrypting ${i + 1} of ${targets.length}…`;
+      status.classList.remove("is-error");
+      status.textContent = "";
+
+      // Single selected file: direct unwrapped download
+      if (targets.length === 1) {
+        const item = targets[0];
+        batchBtn.textContent = decryptedFileCache.has(item.id) ? "Saving..." : "Starting...";
         try {
-          await saveEncryptedEntry(targets[i]);
-          await new Promise((r) => setTimeout(r, 260));
+          await saveEncryptedEntry(item, (loaded, total) => {
+            if (total > 0) {
+              const pct = Math.min(99, Math.max(1, Math.round((loaded / total) * 100)));
+              batchBtn.textContent = `Downloading ${pct}%`;
+            }
+          });
+          updateRowBadgeInPlace(item);
+          updateTrackerSummaryUI();
+          if (!dlg?.open) showToast(`Saved ${item.fileName}`);
+          batchBtn.textContent = "Saved";
+          selectedDlIds.clear();
+          setTimeout(() => updateBatchBar(), 1000);
         } catch (err) {
-          console.error("Batch download error:", targets[i].fileName, err);
+          console.error("Single batch download error:", err);
+          batchBtn.disabled = false;
+          batchBtn.textContent = "Retry Download";
+          status.classList.add("is-error");
+          status.textContent = "Could not download file. Please try again.";
         }
+        return;
       }
-      batchBtn.textContent = "All Saved";
+
+      // Multi-file selection: parallel 4x fetch+decrypt + pure-JS Store-mode ZIP
+      const totalExpected = targets.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
+      const loadedById = new Map();
+      const zipEntries = [];
+      const usedPaths = new Set();
+      let failedCount = 0;
+
+      const refreshBatchProgress = () => {
+        let loadedSum = 0;
+        loadedById.forEach((v) => { loadedSum += v; });
+        if (totalExpected > 0) {
+          const pct = Math.min(99, Math.max(1, Math.round((loadedSum / totalExpected) * 100)));
+          batchBtn.textContent = `Downloading ${pct}% (${formatMbShort(loadedSum)} / ${formatMbShort(totalExpected)})`;
+        } else {
+          batchBtn.textContent = `Downloading ${zipEntries.length} / ${targets.length}...`;
+        }
+      };
+      refreshBatchProgress();
+
+      let cursor = 0;
+      const concurrency = Math.min(4, targets.length);
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (cursor < targets.length) {
+          const item = targets[cursor++];
+          try {
+            const bytes = await fetchAndDecryptEntry(item, (loaded, total) => {
+              loadedById.set(item.id, Math.min(loaded, total || Number(item.bytes) || loaded));
+              refreshBatchProgress();
+            });
+            loadedById.set(item.id, Number(item.bytes) || bytes.length);
+            const folder = DL_ZIP_FOLDERS[item.category || "delivery"] || "Delivery-Files";
+            let entryPath = `${folder}/${item.fileName}`;
+            let dup = 2;
+            while (usedPaths.has(entryPath)) {
+              const dot = item.fileName.lastIndexOf(".");
+              const stem = dot > 0 ? item.fileName.slice(0, dot) : item.fileName;
+              const ext = dot > 0 ? item.fileName.slice(dot) : "";
+              entryPath = `${folder}/${stem}-${dup++}${ext}`;
+            }
+            usedPaths.add(entryPath);
+            zipEntries.push({ path: entryPath, bytes, item });
+            refreshBatchProgress();
+          } catch (err) {
+            failedCount++;
+            console.error("Batch download error:", item.fileName, err);
+          }
+        }
+      });
+
+      await Promise.all(workers);
+
+      if (!zipEntries.length) {
+        batchBtn.disabled = false;
+        batchBtn.textContent = "Retry Download";
+        status.classList.add("is-error");
+        status.textContent = "Could not download selected files. Please try again.";
+        return;
+      }
+
+      batchBtn.textContent = "Packing ZIP...";
+      // Small tick so UI renders "Packing ZIP..." before synchronous CRC32 loop
+      await new Promise((r) => setTimeout(r, 16));
+      const zipBlob = buildStoreZipBlob(zipEntries);
+      const zipName = safeZipName();
+      triggerBlobDownload(zipBlob, zipName);
+      zipEntries.forEach(({ item }) => {
+        recordDownloadInTracker(item);
+        updateRowBadgeInPlace(item);
+      });
+      updateTrackerSummaryUI();
+      if (!dlg?.open) showToast(`Saved ${zipName}`);
+      if (failedCount > 0) {
+        status.classList.add("is-error");
+        status.textContent = `${zipEntries.length} files saved in ZIP; ${failedCount} failed.`;
+      }
+      batchBtn.textContent = "ZIP Saved";
       selectedDlIds.clear();
-      setTimeout(() => renderDownloadsList(), 900);
+      setTimeout(() => {
+        $$("[data-dl-check]").forEach((cb) => { cb.checked = false; });
+        updateBatchBar();
+      }, 1100);
     });
 
     $("#download-unlock-form").addEventListener("submit", async (e) => {
@@ -835,11 +1200,12 @@
       status.classList.remove("is-error");
       status.textContent = "";
       btn.disabled = true;
-      btn.textContent = "Verifying…";
+      btn.textContent = "Verifying...";
       const ok = await verifyAndStoreDownloadKey(keyStr, false);
       if (ok) {
         repaintCleanCanvases();
         renderDownloadsList();
+        warmDeliveryDownloads();
       } else {
         btn.disabled = false;
         btn.textContent = "Unlock Downloads";

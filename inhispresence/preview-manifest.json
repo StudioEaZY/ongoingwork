@@ -1,105 +1,105 @@
 {
   "version": 2,
-  "seed": "uGQP6v/dOOzftthaeTUSHCxKh+a5nzj4I+yrxxmKdXI=",
+  "seed": "oZbvYdN2IZxLhBC0SKkvJ8TT6K60d2Lj6fJY5T9i35A=",
   "count": 20,
   "entries": {
     "assets/layers/01-main-bg.webp": {
-      "file": "preview-vault/07a2c9bb69589f9e6e.bin",
+      "file": "preview-vault/72ead8709e33331b9b.bin",
       "mime": "image/webp",
       "bytes": 135584
     },
     "assets/layers/02-foliage-mid.webp": {
-      "file": "preview-vault/9760245b2f621fb95d.bin",
+      "file": "preview-vault/5769634f258e95cd8a.bin",
       "mime": "image/webp",
       "bytes": 353230
     },
     "assets/layers/03-archway.webp": {
-      "file": "preview-vault/738f10809bdd4b10f7.bin",
+      "file": "preview-vault/4cd7811385dd7ce86b.bin",
       "mime": "image/webp",
       "bytes": 134702
     },
     "assets/layers/04-foliage-near.webp": {
-      "file": "preview-vault/34330621e2b0d7b693.bin",
+      "file": "preview-vault/37843ad7733982cc86.bin",
       "mime": "image/webp",
       "bytes": 656998
     },
     "assets/layers/05-atmosphere.webp": {
-      "file": "preview-vault/d097c48405089f8f43.bin",
+      "file": "preview-vault/d74ce292ad447aeb4c.bin",
       "mime": "image/webp",
       "bytes": 133142
     },
     "assets/layers/06-typography.webp": {
-      "file": "preview-vault/0df183cdd84581c96d.bin",
+      "file": "preview-vault/e8504863ce247d07f8.bin",
       "mime": "image/webp",
       "bytes": 104388
     },
     "assets/media/hero-water-sunlight.webp": {
-      "file": "preview-vault/c7a1ca25e4745f35e8.bin",
+      "file": "preview-vault/01ed66d683b7497fcd.bin",
       "mime": "image/webp",
       "bytes": 96552
     },
     "assets/media/lifestyle-morning-table.webp": {
-      "file": "preview-vault/497d5a374cc2e1a3a9.bin",
+      "file": "preview-vault/75bfa425406cc194be.bin",
       "mime": "image/webp",
       "bytes": 91062
     },
     "assets/media/lifestyle-open-pages.webp": {
-      "file": "preview-vault/1ceaf86cadbdb1429b.bin",
+      "file": "preview-vault/015394446d49576354.bin",
       "mime": "image/webp",
       "bytes": 112122
     },
     "assets/media/scene-bookstore-shelf.webp": {
-      "file": "preview-vault/ed3ebc61f2440d128d.bin",
+      "file": "preview-vault/b5c4c03cb79ede4dd8.bin",
       "mime": "image/webp",
       "bytes": 50998
     },
     "assets/mockups/mockup-01-morning-table.webp": {
-      "file": "preview-vault/050f2f982d5b78fa82.bin",
+      "file": "preview-vault/4ae881cbc711bf33d3.bin",
       "mime": "image/webp",
       "bytes": 110540
     },
     "assets/mockups/mockup-02-bookstore-shelf.webp": {
-      "file": "preview-vault/591c544966e3318334.bin",
+      "file": "preview-vault/77fa9680b53e5ec692.bin",
       "mime": "image/webp",
       "bytes": 83566
     },
     "assets/mockups/mockup-03-reading-nook.webp": {
-      "file": "preview-vault/744ca8191eaedfb93e.bin",
+      "file": "preview-vault/082661f7bbb054ed0d.bin",
       "mime": "image/webp",
       "bytes": 53582
     },
     "assets/mockups/mockup-04-wraparound-float.webp": {
-      "file": "preview-vault/bbccf436f6f697c808.bin",
+      "file": "preview-vault/553287041ff7d94d1e.bin",
       "mime": "image/webp",
       "bytes": 65182
     },
     "assets/mockups/mockup-05-tilted-grid.webp": {
-      "file": "preview-vault/ae8146c017a6d46543.bin",
+      "file": "preview-vault/91363307072a6f524c.bin",
       "mime": "image/webp",
       "bytes": 180552
     },
     "assets/mockups/mockup-06-open-pages.webp": {
-      "file": "preview-vault/ed2ed8a845ccc6f8ce.bin",
+      "file": "preview-vault/f3abdd9f5ffae7a738.bin",
       "mime": "image/webp",
       "bytes": 122302
     },
     "assets/mockups/mockup-07-launch-banner.webp": {
-      "file": "preview-vault/40389f60e7427ae6b8.bin",
+      "file": "preview-vault/c0a5966e84df78e67b.bin",
       "mime": "image/webp",
       "bytes": 66502
     },
     "assets/source/author-portrait.webp": {
-      "file": "preview-vault/04ad45de67ef3c1f60.bin",
+      "file": "preview-vault/b3529439ba8a2a2dec.bin",
       "mime": "image/webp",
       "bytes": 137462
     },
     "assets/source/back-cover.webp": {
-      "file": "preview-vault/a06db2ab1e227e6b62.bin",
+      "file": "preview-vault/b9f3731ffd8fa81d4e.bin",
       "mime": "image/webp",
       "bytes": 598278
     },
     "assets/source/front-cover.webp": {
-      "file": "preview-vault/de19d67350ab14a2ed.bin",
+      "file": "preview-vault/ed740843ddfd4dc7a4.bin",
       "mime": "image/webp",
       "bytes": 178250
     }
