@@ -20,6 +20,7 @@
   let previewSeedBytes = null;
   let downloadsManifest = null;
   let downloadAesKey = null;
+  let isAcceptedShowcase = false;
   let activeDlTab = "all";
   const selectedDlIds = new Set();
   const rawBufferCache = new Map();
@@ -200,11 +201,18 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, 0, 0);
       bitmap.close();
-      if (watermark) stampWatermark(ctx, canvas.width, canvas.height);
+      canvas.dataset.wmPath = logicalPath;
+      canvas.dataset.wmDesired = watermark ? "1" : "0";
+      if (watermark && !isAcceptedShowcase && !downloadAesKey) stampWatermark(ctx, canvas.width, canvas.height);
       canvas.parentElement?.classList?.add("is-loaded");
     } catch (err) {
       console.error("Canvas render error:", logicalPath, err);
     }
+  }
+
+  async function repaintCleanCanvases() {
+    const painted = $$('canvas[data-wm-desired="1"]').filter((c) => c.width > 0 && c.dataset.wmPath);
+    await Promise.all(painted.map((c) => paintCanvas(c, c.dataset.wmPath, false)));
   }
 
   async function paintAllStaticCanvases(excludeSelector = null) {
@@ -496,11 +504,17 @@
   }
 
   function extractMagicKeyFromUrl() {
+    const k = (params.get("k") || params.get("key") || "").trim();
+    if (k) return k;
     const rawSearch = window.location.search || "";
     if (rawSearch.startsWith("?!")) {
       return decodeURIComponent(rawSearch.slice(2).split("&")[0]).trim();
     }
-    return (params.get("key") || "").trim();
+    const rawHash = window.location.hash || "";
+    if (rawHash.startsWith("#k=")) {
+      return decodeURIComponent(rawHash.slice(3).split("&")[0]).trim();
+    }
+    return "";
   }
 
   async function verifyAndStoreDownloadKey(candidate, cleanUrl = false) {
@@ -512,7 +526,8 @@
       downloadAesKey = key;
       try { localStorage.setItem(SAVED_DL_KEY, candidate); } catch {}
       if (cleanUrl && window.history?.replaceState) {
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+        const cleanHash = (window.location.hash || "").startsWith("#k=") ? "" : window.location.hash;
+        window.history.replaceState({}, document.title, window.location.pathname + cleanHash);
       }
       return true;
     } catch {
@@ -521,9 +536,21 @@
   }
 
   async function tryAutoUnlockFromState() {
-    if (downloadAesKey || !downloadsManifest) return false;
+    let remoteState = null;
+    try {
+      const res = await fetch("unlock-state.json", { cache: "no-store" });
+      if (res.ok) remoteState = await res.json();
+    } catch {
+      remoteState = null;
+    }
 
-    // 1. Optional URL magic key (?<KEY> via ?!KEY or ?key=KEY)
+    if (remoteState) {
+      isAcceptedShowcase = Boolean(remoteState.accepted || remoteState.unlocked);
+    }
+
+    if (downloadAesKey || !downloadsManifest) return Boolean(downloadAesKey);
+
+    // 1. Chat-safe URL magic key (?k=KEY, ?key=KEY, #k=KEY, or legacy ?!KEY)
     const urlKey = extractMagicKeyFromUrl();
     if (urlKey && (await verifyAndStoreDownloadKey(urlKey, true))) return true;
 
@@ -533,16 +560,11 @@
       if (saved && (await verifyAndStoreDownloadKey(saved, false))) return true;
     } catch {}
 
-    // 3. Zero-rebuild remote unlock-state.json
-    try {
-      const res = await fetch("unlock-state.json", { cache: "no-store" });
-      if (!res.ok) return false;
-      const state = await res.json();
-      if (!state?.unlocked || !state?.key) return false;
-      return await verifyAndStoreDownloadKey(state.key, false);
-    } catch {
-      return false;
+    // 3. Zero-rebuild remote unlock-state.json (full public unlock)
+    if (remoteState?.unlocked && remoteState?.key) {
+      return await verifyAndStoreDownloadKey(remoteState.key, false);
     }
+    return false;
   }
 
   function updateTrackerSummaryUI() {
@@ -816,6 +838,7 @@
       btn.textContent = "Verifying…";
       const ok = await verifyAndStoreDownloadKey(keyStr, false);
       if (ok) {
+        repaintCleanCanvases();
         renderDownloadsList();
       } else {
         btn.disabled = false;
@@ -849,8 +872,9 @@
 
     if (cfg.expiresAt) {
       const daysLeft = Math.ceil((new Date(cfg.expiresAt).getTime() - Date.now()) / 86400000);
+      const badgePrefix = isAcceptedShowcase ? "Approved Showcase" : "Private Preview";
       $("#window-badge").textContent =
-        daysLeft >= 0 ? `Private Preview · Active through ${formatDateShort(cfg.expiresAt)}` : `Preview Window Ended · ${formatDateShort(cfg.expiresAt)}`;
+        daysLeft >= 0 ? `${badgePrefix} · Active through ${formatDateShort(cfg.expiresAt)}` : `Preview Window Ended · ${formatDateShort(cfg.expiresAt)}`;
     }
 
     $("#spine-title").textContent = cfg.book.title;

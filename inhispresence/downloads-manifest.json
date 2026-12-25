@@ -3,12 +3,12 @@
   "algorithm": "AES-256-GCM",
   "kdf": "PBKDF2-SHA256",
   "iterations": 120000,
-  "salt": "Cb5D3ZFY8b4F4wKbtNaVmg==",
-  "check": "68w9Yg2SzIIvhC14eQv+CDMHDX5Dmx1dF0MwsKS3WggjZ9b4bfAJGzJy1XO9R/IcSVvW",
+  "salt": "Tw0XQBYTzq4PbGd1dpz0uw==",
+  "check": "c5jUSDnjr4fn6zN4QKNWWnM5Zc6wfUqb4icmv0inSxdOXQxdq59sy0QsM6zoY08q0bPk",
   "count": 11,
   "entries": [
     {
-      "id": "94638526900a0bca84",
+      "id": "d18a23ea78668177bb",
       "category": "delivery",
       "fileName": "author-portrait.jpg",
       "contentHash": "d82832beed3e",
@@ -17,11 +17,11 @@
       "sizeLabel": "196 KB",
       "bytes": 200324,
       "mime": "image/jpeg",
-      "file": "downloads-vault/94638526900a0bca84.enc",
+      "file": "downloads-vault/d18a23ea78668177bb.enc",
       "thumbKey": "assets/source/author-portrait.webp"
     },
     {
-      "id": "195f419b85e78001fa",
+      "id": "86b2138a71de95f4f5",
       "category": "delivery",
       "fileName": "back-cover.jpg",
       "contentHash": "c071600f4bb7",
@@ -30,11 +30,11 @@
       "sizeLabel": "869 KB",
       "bytes": 890105,
       "mime": "image/jpeg",
-      "file": "downloads-vault/195f419b85e78001fa.enc",
+      "file": "downloads-vault/86b2138a71de95f4f5.enc",
       "thumbKey": "assets/source/back-cover.webp"
     },
     {
-      "id": "2b5ffc20ee0266bfd2",
+      "id": "0dada2ba330f333ca0",
       "category": "delivery",
       "fileName": "front-cover.jpg",
       "contentHash": "0c0cac5185a5",
@@ -43,11 +43,11 @@
       "sizeLabel": "402 KB",
       "bytes": 412076,
       "mime": "image/jpeg",
-      "file": "downloads-vault/2b5ffc20ee0266bfd2.enc",
+      "file": "downloads-vault/0dada2ba330f333ca0.enc",
       "thumbKey": "assets/source/front-cover.webp"
     },
     {
-      "id": "e86de6e9f5a62b6df4",
+      "id": "385aeb86f1aa27c720",
       "category": "mockups",
       "fileName": "mockup-01-morning-table.jpg",
       "contentHash": "ad14e2393130",
@@ -56,11 +56,11 @@
       "sizeLabel": "339 KB",
       "bytes": 346841,
       "mime": "image/jpeg",
-      "file": "downloads-vault/e86de6e9f5a62b6df4.enc",
+      "file": "downloads-vault/385aeb86f1aa27c720.enc",
       "thumbKey": "assets/mockups/mockup-01-morning-table.webp"
     },
     {
-      "id": "660e345afda2d2e09a",
+      "id": "bb53d79138a22a6e40",
       "category": "mockups",
       "fileName": "mockup-02-bookstore-shelf.jpg",
       "contentHash": "dfce4b96ccc2",
@@ -69,11 +69,11 @@
       "sizeLabel": "290 KB",
       "bytes": 296606,
       "mime": "image/jpeg",
-      "file": "downloads-vault/660e345afda2d2e09a.enc",
+      "file": "downloads-vault/bb53d79138a22a6e40.enc",
       "thumbKey": "assets/mockups/mockup-02-bookstore-shelf.webp"
     },
     {
-      "id": "f2207764d89b4555c1",
+      "id": "faa15018c8b3608f8c",
       "category": "mockups",
       "fileName": "mockup-03-reading-nook.jpg",
       "contentHash": "2dc63618151e",
@@ -82,11 +82,11 @@
       "sizeLabel": "218 KB",
       "bytes": 223678,
       "mime": "image/jpeg",
-      "file": "downloads-vault/f2207764d89b4555c1.enc",
+      "file": "downloads-vault/faa15018c8b3608f8c.enc",
       "thumbKey": "assets/mockups/mockup-03-reading-nook.webp"
     },
     {
-      "id": "b5cb8ee0b33bb42338",
+      "id": "78c30ec91cf9501605",
       "category": "mockups",
       "fileName": "mockup-04-wraparound-float.jpg",
       "contentHash": "fd3ef5408998",
@@ -95,11 +95,11 @@
       "sizeLabel": "233 KB",
       "bytes": 238934,
       "mime": "image/jpeg",
-      "file": "downloads-vault/b5cb8ee0b33bb42338.enc",
+      "file": "downloads-vault/78c30ec91cf9501605.enc",
       "thumbKey": "assets/mockups/mockup-04-wraparound-float.webp"
     },
     {
-      "id": "299e92821da14e07d6",
+      "id": "96756d8a7988425041",
       "category": "mockups",
       "fileName": "mockup-05-tilted-grid.jpg",
       "contentHash": "d60044a81420",
@@ -108,11 +108,11 @@
       "sizeLabel": "479 KB",
       "bytes": 490507,
       "mime": "image/jpeg",
-      "file": "downloads-vault/299e92821da14e07d6.enc",
+      "file": "downloads-vault/96756d8a7988425041.enc",
       "thumbKey": "assets/mockups/mockup-05-tilted-grid.webp"
     },
     {
-      "id": "0bd2ceabbc2a2c7c62",
+      "id": "423eaefa41d3c84787",
       "category": "mockups",
       "fileName": "mockup-06-open-pages.jpg",
       "contentHash": "b1473a43b809",
@@ -121,11 +121,11 @@
       "sizeLabel": "351 KB",
       "bytes": 359658,
       "mime": "image/jpeg",
-      "file": "downloads-vault/0bd2ceabbc2a2c7c62.enc",
+      "file": "downloads-vault/423eaefa41d3c84787.enc",
       "thumbKey": "assets/mockups/mockup-06-open-pages.webp"
     },
     {
-      "id": "7931b86cf1ae4d10d5",
+      "id": "d3482cb19985e34d4f",
       "category": "mockups",
       "fileName": "mockup-07-launch-banner.jpg",
       "contentHash": "eae4575913a0",
@@ -134,11 +134,11 @@
       "sizeLabel": "238 KB",
       "bytes": 244201,
       "mime": "image/jpeg",
-      "file": "downloads-vault/7931b86cf1ae4d10d5.enc",
+      "file": "downloads-vault/d3482cb19985e34d4f.enc",
       "thumbKey": "assets/mockups/mockup-07-launch-banner.webp"
     },
     {
-      "id": "4e366f908a2b69951d",
+      "id": "402ad076c4272f7837",
       "category": "extras",
       "fileName": "To-Know-You-by-Name-KDP-Specs.txt",
       "contentHash": "afe5a58efa77",
@@ -147,7 +147,7 @@
       "sizeLabel": "2 KB",
       "bytes": 1903,
       "mime": "text/plain; charset=utf-8",
-      "file": "downloads-vault/4e366f908a2b69951d.enc",
+      "file": "downloads-vault/402ad076c4272f7837.enc",
       "thumbKey": null
     }
   ]
