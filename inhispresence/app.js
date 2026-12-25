@@ -20,6 +20,8 @@
   let previewSeedBytes = null;
   let downloadsManifest = null;
   let downloadAesKey = null;
+  let directVault = null;
+  let belowFoldHydrated = false;
   let isAcceptedShowcase = false;
   let activeDlTab = "all";
   const selectedDlIds = new Set();
@@ -375,14 +377,41 @@
       paintCanvas($("#hero-bg-canvas"), a.heroBackdrop, false),
       ...heroLayers.map((l) => paintCanvas(heroContainer.querySelector(`[data-layer-id="${l.id}"]`), l.src, l.id === "type")),
     ]);
+    $("#hero-lqip")?.classList.add("is-faded");
   }
 
   async function paintBelowFoldLayers(layers) {
+    if (belowFoldHydrated) return;
+    belowFoldHydrated = true;
     const stack = $("#layer-stack-3d");
     await Promise.all([
       paintAllStaticCanvases("#hero-bg-canvas"),
       ...layers.map((l) => paintCanvas(stack.querySelector(`[data-plane-canvas="${l.id}"]`), l.src, Boolean(l.isMaster))),
     ]);
+  }
+
+  function scheduleBelowFoldHydration(layers) {
+    const trigger = () => paintBelowFoldLayers(layers);
+    if (window.scrollY > 80) {
+      trigger();
+      return;
+    }
+    const anchor = $("#layers-showcase");
+    if (anchor && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            io.disconnect();
+            trigger();
+          }
+        },
+        { rootMargin: "420px 0px" }
+      );
+      io.observe(anchor);
+      window.addEventListener("scroll", () => { io.disconnect(); trigger(); }, { once: true, passive: true });
+    } else {
+      setTimeout(trigger, 1200);
+    }
   }
 
   function setLayerPreset(name) {
@@ -528,6 +557,12 @@
       const key = await deriveAesKey(candidate, downloadsManifest.salt, downloadsManifest.iterations);
       const checkText = new TextDecoder().decode(await decryptAesGcm(key, b64ToBytes(downloadsManifest.check)));
       if (checkText !== "STUDIOEAZY-DOWNLOADS-V2") return false;
+      if (downloadsManifest.version === 4 && downloadsManifest.mode === "direct-secret-urls" && downloadsManifest.encryptedPayload) {
+        const payloadText = new TextDecoder().decode(await decryptAesGcm(key, b64ToBytes(downloadsManifest.encryptedPayload)));
+        directVault = JSON.parse(payloadText);
+      } else {
+        directVault = null;
+      }
       downloadAesKey = key;
       try { localStorage.setItem(SAVED_DL_KEY, candidate); } catch {}
       if (cleanUrl && window.history?.replaceState) {
@@ -625,6 +660,7 @@
   function updateBatchBar() {
     const bar = $("#dl-batch-bar");
     const batchBtn = $("#dl-batch-btn");
+    const zipBtn = $("#dl-batch-zip-btn");
     const selectAll = $("#dl-select-all");
     const selectLabel = $("#dl-select-label");
     if (!bar || !batchBtn) return;
@@ -634,13 +670,18 @@
     bar.hidden = !unlocked || items.length === 0;
     if (!unlocked) return;
 
-    const totalSelected = selectedDlIds.size;
-    batchBtn.disabled = totalSelected === 0;
-    batchBtn.textContent = `Download Selected (${totalSelected})`;
+    const tabSelectedCount = items.filter((e) => selectedDlIds.has(e.id)).length;
+    batchBtn.disabled = tabSelectedCount === 0;
+    batchBtn.textContent = `Download Selected (${tabSelectedCount})`;
 
-    const tabSelected = items.filter((e) => selectedDlIds.has(e.id)).length;
-    selectAll.checked = items.length > 0 && tabSelected === items.length;
-    selectAll.indeterminate = tabSelected > 0 && tabSelected < items.length;
+    if (zipBtn) {
+      zipBtn.hidden = tabSelectedCount < 2;
+      zipBtn.disabled = tabSelectedCount < 2;
+      zipBtn.textContent = `Download as ZIP (${tabSelectedCount})`;
+    }
+
+    selectAll.checked = items.length > 0 && tabSelectedCount === items.length;
+    selectAll.indeterminate = tabSelectedCount > 0 && tabSelectedCount < items.length;
     selectLabel.textContent = activeDlTab === "all" ? `Select all (${items.length})` : `Select all in ${DL_CAT_LABELS[activeDlTab]} (${items.length})`;
   }
 
@@ -863,20 +904,38 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
+  function triggerDirectDownload(url, fileName) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName || "";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
   async function saveEncryptedEntry(item, onProgress = null) {
+    // Version 4 native CDN mode (R2 / Backblaze B2): 0ms native browser download!
+    const directUrl = directVault?.entries?.[item.id];
+    if (directUrl) {
+      triggerDirectDownload(directUrl, item.fileName);
+      if (onProgress) onProgress(item.bytes || 1, item.bytes || 1);
+      recordDownloadInTracker(item);
+      return;
+    }
     const plainBytes = await fetchAndDecryptEntry(item, onProgress);
     triggerBlobDownload(new Blob([plainBytes], { type: item.mime }), item.fileName);
     recordDownloadInTracker(item);
   }
 
-  function safeZipName() {
+  function safeZipName(suffix = "Delivery") {
     const raw = (config?.book?.title || config?.clientHandle || config?.clientSlug || "StudioEaZY-Files").trim();
     const clean = raw.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "");
-    return `${clean || "StudioEaZY"}-Delivery.zip`;
+    return `${clean || "StudioEaZY"}-${suffix}.zip`;
   }
 
   function warmDeliveryDownloads() {
-    if (prefetchStarted || !downloadAesKey || !downloadsManifest) return;
+    if (prefetchStarted || !downloadAesKey || !downloadsManifest || directVault) return;
     prefetchStarted = true;
     const targets = (downloadsManifest.entries || []).filter((e) => (e.category || "delivery") === "delivery");
     if (!targets.length) return;
@@ -975,8 +1034,9 @@
         const item = (downloadsManifest?.entries || []).find((e) => e.id === btn.dataset.dlId);
         if (!item) return;
 
-        // Pre-warm on hover / keyboard focus so clicking Download feels instant
+        // Pre-warm on hover / keyboard focus (skip in native direct-URL mode)
         const prewarm = () => {
+          if (directVault) return;
           if (!decryptedFileCache.has(item.id) && !inflightFileDownloads.has(item.id)) {
             fetchAndDecryptEntry(item).catch(() => {});
           }
@@ -1043,6 +1103,12 @@
 
     $$("[data-open-downloads]").forEach((b) =>
       b.addEventListener("click", async () => {
+        if (!downloadsManifest) {
+          try {
+            const dRes = await fetch("downloads-manifest.json", { cache: "no-store" });
+            if (dRes.ok) downloadsManifest = await dRes.json();
+          } catch {}
+        }
         await tryAutoUnlockFromState();
         renderDownloadsList();
         dlg.showModal();
@@ -1070,16 +1136,46 @@
       renderDownloadsList();
     });
 
+    const activeTabTargets = () => filteredDlEntries().filter((e) => selectedDlIds.has(e.id));
+
+    const clearTabSelections = () => {
+      filteredDlEntries().forEach((item) => selectedDlIds.delete(item.id));
+      $$("[data-dl-check]").forEach((cb) => { cb.checked = false; });
+      updateBatchBar();
+    };
+
+    // Primary batch action: Download Selected as individual files (strictly scoped to active tab!)
     $("#dl-batch-btn").addEventListener("click", async () => {
       const batchBtn = $("#dl-batch-btn");
-      const targets = (downloadsManifest?.entries || []).filter((e) => selectedDlIds.has(e.id));
+      const zipBtn = $("#dl-batch-zip-btn");
+      const targets = activeTabTargets();
       if (!targets.length || !downloadAesKey) return;
 
       batchBtn.disabled = true;
+      if (zipBtn) zipBtn.disabled = true;
       status.classList.remove("is-error");
       status.textContent = "";
 
-      // Single selected file: direct unwrapped download
+      // Native CDN mode (R2 / Backblaze B2): 0ms direct browser downloads
+      if (directVault) {
+        let started = 0;
+        for (const item of targets) {
+          const url = directVault.entries?.[item.id];
+          if (!url) continue;
+          triggerDirectDownload(url, item.fileName);
+          recordDownloadInTracker(item);
+          updateRowBadgeInPlace(item);
+          started++;
+          if (targets.length > 1) await new Promise((r) => setTimeout(r, 180));
+        }
+        updateTrackerSummaryUI();
+        batchBtn.textContent = started === 1 ? "Started" : `Started (${started})`;
+        if (!dlg?.open) showToast(`Started ${started} download${started === 1 ? "" : "s"}`);
+        setTimeout(() => clearTabSelections(), 1000);
+        return;
+      }
+
+      // Single selected file in .enc fallback mode
       if (targets.length === 1) {
         const item = targets[0];
         batchBtn.textContent = decryptedFileCache.has(item.id) ? "Saving..." : "Starting...";
@@ -1094,8 +1190,7 @@
           updateTrackerSummaryUI();
           if (!dlg?.open) showToast(`Saved ${item.fileName}`);
           batchBtn.textContent = "Saved";
-          selectedDlIds.clear();
-          setTimeout(() => updateBatchBar(), 1000);
+          setTimeout(() => clearTabSelections(), 1000);
         } catch (err) {
           console.error("Single batch download error:", err);
           batchBtn.disabled = false;
@@ -1106,24 +1201,83 @@
         return;
       }
 
-      // Multi-file selection: parallel 4x fetch+decrypt + pure-JS Store-mode ZIP
+      // Multi-file individual downloads (.enc mode, concurrency 3)
+      let done = 0;
+      let failedCount = 0;
+      batchBtn.textContent = `Saving 0 of ${targets.length}...`;
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(3, targets.length) }, async () => {
+        while (cursor < targets.length) {
+          const item = targets[cursor++];
+          try {
+            await saveEncryptedEntry(item);
+            done++;
+            updateRowBadgeInPlace(item);
+            batchBtn.textContent = `Saving ${done} of ${targets.length}...`;
+          } catch (err) {
+            failedCount++;
+            console.error("Batch individual download error:", item.fileName, err);
+          }
+        }
+      });
+      await Promise.all(workers);
+      updateTrackerSummaryUI();
+      if (!dlg?.open) showToast(`Saved ${done} file${done === 1 ? "" : "s"}`);
+      if (failedCount > 0) {
+        status.classList.add("is-error");
+        status.textContent = `${done} saved; ${failedCount} failed.`;
+      }
+      batchBtn.textContent = done > 0 ? "All Saved" : "Retry Download";
+      setTimeout(() => clearTabSelections(), 1100);
+    });
+
+    // Optional ZIP action: Download Selected as ONE ZIP (strictly scoped to active tab!)
+    $("#dl-batch-zip-btn")?.addEventListener("click", async () => {
+      const batchBtn = $("#dl-batch-btn");
+      const zipBtn = $("#dl-batch-zip-btn");
+      const targets = activeTabTargets();
+      if (!targets.length || !downloadAesKey) return;
+
+      batchBtn.disabled = true;
+      zipBtn.disabled = true;
+      status.classList.remove("is-error");
+      status.textContent = "";
+
+      const allEntriesCount = (downloadsManifest?.entries || []).length;
+      const zipSuffix = activeDlTab === "all" ? "Delivery" : (DL_CAT_LABELS[activeDlTab] || "Files").replace(/\s+/g, "-");
+      const zipName = targets.length === allEntriesCount ? (directVault?.allZipName || safeZipName("Delivery")) : safeZipName(zipSuffix);
+
+      // Fast path in R2/B2 mode when all files are selected: 0ms pre-built ZIP download!
+      if (directVault?.allZipUrl && targets.length === allEntriesCount) {
+        triggerDirectDownload(directVault.allZipUrl, zipName);
+        targets.forEach((item) => {
+          recordDownloadInTracker(item);
+          updateRowBadgeInPlace(item);
+        });
+        updateTrackerSummaryUI();
+        if (!dlg?.open) showToast(`Started ${zipName}`);
+        zipBtn.textContent = "ZIP Started";
+        setTimeout(() => clearTabSelections(), 1000);
+        return;
+      }
+
       const totalExpected = targets.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
       const loadedById = new Map();
       const zipEntries = [];
       const usedPaths = new Set();
       let failedCount = 0;
 
-      const refreshBatchProgress = () => {
+      const refreshZipProgress = () => {
         let loadedSum = 0;
         loadedById.forEach((v) => { loadedSum += v; });
         if (totalExpected > 0) {
           const pct = Math.min(99, Math.max(1, Math.round((loadedSum / totalExpected) * 100)));
-          batchBtn.textContent = `Downloading ${pct}% (${formatMbShort(loadedSum)} / ${formatMbShort(totalExpected)})`;
+          zipBtn.textContent = `Zipping ${pct}% (${formatMbShort(loadedSum)} / ${formatMbShort(totalExpected)})`;
         } else {
-          batchBtn.textContent = `Downloading ${zipEntries.length} / ${targets.length}...`;
+          zipBtn.textContent = `Zipping ${zipEntries.length} / ${targets.length}...`;
         }
       };
-      refreshBatchProgress();
+      refreshZipProgress();
 
       let cursor = 0;
       const concurrency = Math.min(4, targets.length);
@@ -1131,10 +1285,17 @@
         while (cursor < targets.length) {
           const item = targets[cursor++];
           try {
-            const bytes = await fetchAndDecryptEntry(item, (loaded, total) => {
-              loadedById.set(item.id, Math.min(loaded, total || Number(item.bytes) || loaded));
-              refreshBatchProgress();
-            });
+            let bytes;
+            if (directVault?.entries?.[item.id]) {
+              const res = await fetch(directVault.entries[item.id]);
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              bytes = new Uint8Array(await res.arrayBuffer());
+            } else {
+              bytes = await fetchAndDecryptEntry(item, (loaded, total) => {
+                loadedById.set(item.id, Math.min(loaded, total || Number(item.bytes) || loaded));
+                refreshZipProgress();
+              });
+            }
             loadedById.set(item.id, Number(item.bytes) || bytes.length);
             const folder = DL_ZIP_FOLDERS[item.category || "delivery"] || "Delivery-Files";
             let entryPath = `${folder}/${item.fileName}`;
@@ -1147,10 +1308,10 @@
             }
             usedPaths.add(entryPath);
             zipEntries.push({ path: entryPath, bytes, item });
-            refreshBatchProgress();
+            refreshZipProgress();
           } catch (err) {
             failedCount++;
-            console.error("Batch download error:", item.fileName, err);
+            console.error("ZIP download error:", item.fileName, err);
           }
         }
       });
@@ -1159,17 +1320,16 @@
 
       if (!zipEntries.length) {
         batchBtn.disabled = false;
-        batchBtn.textContent = "Retry Download";
+        zipBtn.disabled = false;
+        zipBtn.textContent = "Retry ZIP";
         status.classList.add("is-error");
-        status.textContent = "Could not download selected files. Please try again.";
+        status.textContent = "Could not build ZIP. Please try again.";
         return;
       }
 
-      batchBtn.textContent = "Packing ZIP...";
-      // Small tick so UI renders "Packing ZIP..." before synchronous CRC32 loop
+      zipBtn.textContent = "Packing ZIP...";
       await new Promise((r) => setTimeout(r, 16));
       const zipBlob = buildStoreZipBlob(zipEntries);
-      const zipName = safeZipName();
       triggerBlobDownload(zipBlob, zipName);
       zipEntries.forEach(({ item }) => {
         recordDownloadInTracker(item);
@@ -1181,12 +1341,8 @@
         status.classList.add("is-error");
         status.textContent = `${zipEntries.length} files saved in ZIP; ${failedCount} failed.`;
       }
-      batchBtn.textContent = "ZIP Saved";
-      selectedDlIds.clear();
-      setTimeout(() => {
-        $$("[data-dl-check]").forEach((cb) => { cb.checked = false; });
-        updateBatchBar();
-      }, 1100);
+      zipBtn.textContent = "ZIP Saved";
+      setTimeout(() => clearTabSelections(), 1100);
     });
 
     $("#download-unlock-form").addEventListener("submit", async (e) => {
@@ -1480,8 +1636,10 @@
     const vh = window.innerHeight || 900;
 
     const header = $("#corner-header");
+    const fab = $("#floating-dl-fab");
     const showHeader = scrollY > vh * 0.52;
     header.classList.toggle("is-visible", showHeader);
+    if (fab) fab.classList.toggle("is-hidden", showHeader);
     if (showHeader) header.removeAttribute("inert");
     else header.setAttribute("inert", "");
 
@@ -1583,44 +1741,83 @@
     });
   }
 
-  /* ---------------- Boot ---------------- */
+  /* ---------------- Boot (Instant 400ms First Paint + Non-Blocking Hydration) ---------------- */
   async function boot() {
     installProtectionLayer();
 
-    const [pRes, dRes, cfgRes] = await Promise.all([
-      fetch("preview-manifest.json", { cache: "no-store" }).catch(() => null),
-      fetch("downloads-manifest.json", { cache: "no-store" }).catch(() => null),
-      fetch("project.config.json", { cache: "no-store" }),
-    ]);
+    // 1. Mount instant inline LQIP if injected by ongoingwork.mjs (0ms, zero <img> tags)
+    const lqipEl = $("#hero-lqip");
+    if (lqipEl && window.__INLINE_HERO_LQIP__) {
+      lqipEl.style.backgroundImage = `url("${window.__INLINE_HERO_LQIP__}")`;
+    }
 
-    if (pRes && pRes.ok) {
-      previewManifest = await pRes.json();
+    // 2. Read inlined manifests synchronously (saves 2 full round-trips!)
+    let cfg = window.__INLINE_CONFIG__ || null;
+    if (window.__INLINE_PREVIEW_MANIFEST__) {
+      previewManifest = window.__INLINE_PREVIEW_MANIFEST__;
       previewSeedBytes = b64ToBytes(previewManifest.seed);
     }
-    if (dRes && dRes.ok) downloadsManifest = await dRes.json();
-    await tryAutoUnlockFromState();
-    updateTrackerSummaryUI();
 
-    const cfg = await cfgRes.json();
+    if (!previewManifest || !cfg) {
+      const [pRes, cfgRes] = await Promise.all([
+        !previewManifest ? fetch("preview-manifest.json", { cache: "no-store" }).catch(() => null) : Promise.resolve(null),
+        !cfg ? fetch("project.config.json", { cache: "no-store" }) : Promise.resolve(null),
+      ]);
+      if (pRes && pRes.ok) {
+        previewManifest = await pRes.json();
+        previewSeedBytes = b64ToBytes(previewManifest.seed);
+      }
+      if (cfgRes && cfgRes.ok) cfg = await cfgRes.json();
+    }
+
     const { heroLayers } = populateContent(cfg);
-
     initBookInteraction();
     initApprovalDialog();
     initDownloadDialog();
     applyBookTransform();
 
-    // Paint ONLY Hero canvases first for instant reveal
-    await paintHeroLayers(heroLayers);
-
+    // 3. Reveal Hero after max 400ms splash so visitors never wait >10s
     const loader = $("#stage-loader");
+    const heroPromise = paintHeroLayers(heroLayers);
+
     if (isScreenshot) {
+      await fetch("downloads-manifest.json", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) downloadsManifest = d; })
+        .catch(() => null);
+      await tryAutoUnlockFromState();
+      await heroPromise;
       await paintBelowFoldLayers(cfg.layers || []);
       await Promise.all($$("[data-lazy-src]").map((c) => paintCanvas(c, c.dataset.lazySrc, true)));
       loader.style.display = "none";
       document.body.id = "screenshot-ready";
     } else {
-      loader.classList.add("is-done");
-      paintBelowFoldLayers(cfg.layers || []);
+      const splashTimer = setTimeout(() => loader.classList.add("is-done"), 400);
+      heroPromise.then(() => {
+        clearTimeout(splashTimer);
+        loader.classList.add("is-done");
+      });
+
+      // 4. Non-blocking background unlock-state & downloads-manifest sync
+      fetch("downloads-manifest.json", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) downloadsManifest = d; })
+        .catch(() => null)
+        .then(() => tryAutoUnlockFromState())
+        .then(() => {
+          updateTrackerSummaryUI();
+          if (cfg.expiresAt) {
+            const daysLeft = Math.ceil((new Date(cfg.expiresAt).getTime() - Date.now()) / 86400000);
+            const badgePrefix = isAcceptedShowcase ? "Approved Showcase" : "Private Preview";
+            $("#window-badge").textContent =
+              daysLeft >= 0 ? `${badgePrefix} · Active through ${formatDateShort(cfg.expiresAt)}` : `Preview Window Ended · ${formatDateShort(cfg.expiresAt)}`;
+          }
+          if (isAcceptedShowcase || downloadAesKey) repaintCleanCanvases();
+        })
+        .catch(() => {});
+
+      // 5. Lazy-hydrate below-the-fold sections so Hero gets 100% of initial bandwidth
+      scheduleBelowFoldHydration(cfg.layers || []);
     }
 
     if (!reducedMotion && !isCoarsePointer) {
